@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, nativeTheme, net, s
 const fs = require('fs/promises'), path = require('path'), { pathToFileURL } = require('url'), { spawn, spawnSync } = require('child_process');
 
 const PAGE = path.join(__dirname, 'page');
-const MODEL = process.env.PA_AI_MODEL || 'gemma4:e4b', AI = 'http://127.0.0.1:' + (Number(process.env.PA_AI_PORT) || 11434); // the photo only ever goes to this computer
+const MODEL = process.env.PA_AI_MODEL || 'qwen3.5:9b', AI = 'http://127.0.0.1:' + (Number(process.env.PA_AI_PORT) || 11434); // the photo only ever goes to this computer
 const OLLAMA_PAGE = 'https://ollama.com/download';
 const CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 let win;
@@ -66,23 +66,49 @@ handle('ai:page', () => shell.openExternal(OLLAMA_PAGE));
 
 /* ---- asking the assistant ---- */
 const running = new Map();
+// Extra help for a model of this size: it names where the subject is first, and gets a few worked examples of good practice.
+const GUIDE = `
+First give "subject": the box around the main subject in image 1, as left, top, right, bottom in percent of the photo (0 to 100). The editor places the subject area on it for you, so leave out the area settings.
+Good practice:
+- To make the subject stand out, work on the background: bgExposure -0.2 to -0.5, bgSaturation -10 to -25, bgBlur 15 to 40, with subjExposure 0.1 to 0.3 and subjClarity 5 to 15.
+- For a crop shape always set cropRatio (Instagram 0.8, square 1, wide 1.7778) together with cropSize, and put cropX and cropY on the middle of the subject. Use a cropSize of 90 to 100 when the subject is tall or large, so none of it is cut off.
+- A starting edit uses 5 to 9 settings, chosen by looking at the light in the photo: highlights, shadows, whites, blacks, contrast, temp, vibrance, sharpen, and a slightly calmer background.
+- If an area is too bright, lower highlights and whites.
+- If something is impossible, such as removing an object, say so and leave "changes" empty.
+- A question about how something works gets an answer in "reply" and empty "changes". Only change the photo when asked to.
+- A wide crop cuts off a tall subject. Say so if that happens.
+In "reply", mention only what you really changed.`;
+// Left to itself the model sometimes answers English in another language, so it is told which one to use.
+function language(text) {
+  const ask = text.slice(text.lastIndexOf('\nRequest: ') + 10);
+  return /\p{Script=Greek}/u.test(ask) ? 'Greek' : /^[\x00-\x7f‘’“”–—…]*$/.test(ask) ? 'English' : 'the language of the request';
+}
+function place(out) { // turns the subject box into the soft oval, whenever an edit depends on it
+  const ch = Object.fromEntries(out.changes.map(x => [x.setting, x.value])), b = out.subject;
+  if (!Object.keys(ch).some(k => /^(subj|bg)[A-Z]/.test(k) && ch[k] !== 0)) return ch;
+  let v = [b.left, b.top, b.right, b.bottom]; if (Math.max(...v) > 100) v = v.map(x => x / 10); // some answers count to 1000
+  const [l, t, r, d] = v; if (!(r - l > 2 && d - t > 2 && l >= 0 && t >= 0 && r <= 100 && d <= 100)) return ch;
+  return { ...ch, areaX: Math.round((l + r) / 2), areaY: Math.round((t + d) / 2), areaW: Math.round((r - l) * 1.15), areaH: Math.round((d - t) * 1.1), areaAngle: 0 };
+}
 handle('ask', async ({ id, rules, turns, images, settings }) => {
   if ((await status()).state !== 'ready') throw fail('not_ready');
   const messages = turns.map(t => ({ role: t.role === 'assistant' ? 'assistant' : 'user', content: String(t.content) }));
   while (messages[0]?.role === 'assistant') messages.shift();
   const last = messages.at(-1);
+  last.content += `\n(Write "reply" in ${language(last.content)}.)`;
   last.images = images.map(b => Buffer.from(b).toString('base64'));
   const ctl = new AbortController(); running.set(id, ctl);
   try {
-    const res = await api('/api/chat', { model: MODEL, stream: false, think: false, keep_alive: '10m', options: SETUP, messages: [{ role: 'system', content: String(rules) }, ...messages],
-      format: { type: 'object', required: ['reply', 'changes'], properties: {
-        reply: { type: 'string' },
-        changes: { type: 'array', maxItems: 30, items: { type: 'object', required: ['setting', 'value'], properties: { setting: { type: 'string', enum: settings.map(String) }, value: { type: 'number' } } } } } }
+    const res = await api('/api/chat', { model: MODEL, stream: false, think: false, keep_alive: '10m', options: SETUP, messages: [{ role: 'system', content: String(rules) + GUIDE }, ...messages],
+      format: { type: 'object', required: ['subject', 'changes', 'reply'], properties: {
+        subject: { type: 'object', required: ['left', 'top', 'right', 'bottom'], properties: { left: { type: 'number' }, top: { type: 'number' }, right: { type: 'number' }, bottom: { type: 'number' } } },
+        changes: { type: 'array', maxItems: 30, items: { type: 'object', required: ['setting', 'value'], properties: { setting: { type: 'string', enum: settings.map(String) }, value: { type: 'number' } } } },
+        reply: { type: 'string' } } }
     }, AbortSignal.any([ctl.signal, AbortSignal.timeout(180000)]));
     const r = await res.json();
     if (!res.ok) throw fail(res.status === 404 ? 'not_ready' : /memory|resource/i.test(r.error) ? 'no_memory' : 'failed');
     const out = JSON.parse(r.message.content);
-    return { reply: out.reply, changes: Object.fromEntries(out.changes.map(x => [x.setting, x.value])) };
+    return { reply: out.reply, changes: place(out) };
   } finally { running.delete(id); }
 });
 handle('ask:stop', id => { running.get(id)?.abort(); });

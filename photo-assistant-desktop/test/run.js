@@ -8,7 +8,7 @@ const http = require('http'), fs = require('fs'), os = require('os'), path = req
 const ROOT = path.join(__dirname, '..'), linux = process.platform === 'linux';
 
 function server() {
-  const s = { mode: 'ok', last: null, models: ['gemma4:e4b'] };
+  const s = { mode: 'ok', last: null, models: ['qwen3.5:9b'] };
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d).on('end', async () => {
     const send = (code, o) => { r.statusCode = code; r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(o)); };
     if (q.url === '/api/version') return send(200, { version: 'test' });
@@ -19,7 +19,7 @@ function server() {
     if (s.mode === 'slow') return;
     if (s.mode === 'memory') return send(500, { error: 'model requires more system memory than is available' });
     if (s.mode === 'junk') return send(200, { message: { role: 'assistant', content: '{"reply":"cut o' } });
-    send(200, { message: { role: 'assistant', content: JSON.stringify({ reply: 'Warmer now.', changes: [{ setting: 'temp', value: 35 }] }) } });
+    send(200, { message: { role: 'assistant', content: JSON.stringify({ subject: { left: 400, top: 200, right: 600, bottom: 900 }, changes: [{ setting: 'temp', value: 35 }, { setting: 'bgBlur', value: 20 }], reply: 'Warmer now.' }) } });
   }); });
   return new Promise(ok => srv.listen(0, '127.0.0.1', () => ok(Object.assign(s, { port: srv.address().port, close: () => { srv.close(); srv.closeAllConnections(); } }))));
 }
@@ -49,10 +49,10 @@ async function part(name, exe) {
       await launch(); const start = await p.inputValue('#temp'), cool = await warmth();
       srv.models = []; await say('warmer'); check('without a model it opens the panel', await until(() => aibox.open && !aiget.hidden), await p.textContent('#aisay'));
       await p.click('#aiget'); check('download shows progress', await until(() => /Downloading, \d+%/.test(aisay.textContent) && !aibar.hidden), await p.textContent('#aisay'));
-      check('download finishes', await until(() => /^Ready/.test(aisay.textContent)), await p.textContent('#aisay')); is('it downloaded the right model', srv.models, ['gemma4:e4b']); await p.click('#aino');
+      check('download finishes', await until(() => /^Ready/.test(aisay.textContent)), await p.textContent('#aisay')); is('it downloaded the right model', srv.models, ['qwen3.5:9b']); await p.click('#aino');
       await say('warmer please'); check('reply is shown', await answered('^Warmer now'), await lastMsg());
-      is('slider moved', await p.inputValue('#temp'), '35'); const warm = await warmth(); check('the picture itself got warmer', warm > cool + 5, [cool, warm]);
-      const b = srv.last.body, m = b.messages; is('model', [srv.last.url, b.model], ['/api/chat', 'gemma4:e4b']);
+      is('slider moved', await p.inputValue('#temp'), '35'); is('the oval is placed on the subject', await p.evaluate(() => ['areaX', 'areaY', 'areaW', 'areaH'].map(k => document.getElementById(k).value)), ['50', '55', '23', '77']); const warm = await warmth(); check('the picture itself got warmer', warm > cool + 5, [cool, warm]);
+      const b = srv.last.body, m = b.messages; is('model', [srv.last.url, b.model], ['/api/chat', 'qwen3.5:9b']);
       is('rules first, your request last with two pictures', [m[0].role, m.at(-1).role, m.at(-1).images.map(x => Buffer.from(x, 'base64').subarray(0, 2).toString('hex'))], ['system', 'user', ['ffd8', 'ffd8']]);
       await p.locator('#temp').focus(); await menu('Edit', 'Undo'); check('menu Undo', await until(v => temp.value === v, start), await p.inputValue('#temp'));
       await menu('Edit', 'Redo'); check('menu Redo', await until(() => temp.value === '35'), await p.inputValue('#temp'));
