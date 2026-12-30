@@ -36,7 +36,7 @@ The sliders, masks, crop and saving work without the AI model.
 
 The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**, if you trust this page.
 
-## Install on CachyOS or Arch Linux
+## Install on Arch Linux
 
 1. Download `LazyRoom-1.3.0-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
 2. Open a terminal and run:
