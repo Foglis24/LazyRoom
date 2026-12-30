@@ -11,6 +11,7 @@ A photo editor for Windows and Linux that you talk to. Say what you want, such a
 - **Covers the basics.** Light, colour, crop, sharpening, dehaze, noise reduction, vignette, a histogram and a mixer for single colours.
 - **Finds the exact outline of the subject.** The background can go darker, calmer or blurrier without touching the bird.
 - **Has masks.** Subject, background, brush, linear and radial gradients, bright areas and dark areas, up to eight at once, each with its own sliders. The assistant uses them too: try "darken the sky".
+- **Opens camera RAW files.** Canon, Nikon, Sony, Fujifilm, OM System and Olympus, Panasonic, Pentax, Leica and Samsung have been tried. The photo starts with the look of the camera's own preview, and **Highlights** can bring back detail in feathers or snow that looks pure white.
 - **Zooms.** Turn the mouse wheel over the photo. Hold Space and drag to move around.
 - **Keeps several chats.** Each has its own photo, edit and messages, and they are still there next time.
 - **Saves a JPEG copy.** Your original file is never changed.
@@ -38,10 +39,10 @@ The installer is not signed, so Windows may show "Windows protected your PC". Ch
 
 ## Install on Arch Linux
 
-1. Download `LazyRoom-1.3.0-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
+1. Download `LazyRoom-1.4.0-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
 2. Open a terminal and run:
    ```
-   sudo pacman -U ~/Downloads/LazyRoom-1.3.0-x86_64.pkg.tar.xz
+   sudo pacman -U ~/Downloads/LazyRoom-1.4.0-x86_64.pkg.tar.xz
    ```
 3. Open **LazyRoom** from the application menu, click **Assistant**, then **Download**.
 
@@ -73,7 +74,8 @@ Installing a newer version keeps everything. Uninstalling on Windows removes the
 - It cannot remove objects or retouch.
 - The outline can miss fine details, or pick the wrong subject in a busy photo. **Paint** and **Erase** on the mask fix that.
 - When you ask for "the sky", the assistant uses a soft gradient from the top. It does not find the real edge of the sky.
-- It opens JPEG, PNG and WebP, not RAW or HEIC.
+- It opens JPEG, PNG, WebP, AVIF, BMP, GIF (as a still picture) and most camera RAW files, but not HEIC or TIFF. Very new cameras may not work yet. A RAW photo takes about 3 to 6 seconds to open.
+- Edits are saved as JPEG only.
 - Photos are edited and saved at up to 4096 pixels on the long side.
 
 ## Privacy
@@ -100,6 +102,7 @@ The first of these also downloads the outline model (115 MB) and the AI engine (
 | `editor/index.html` | The editor page: interface, sliders and the WebGL2 photo engine |
 | `desktop/main.js` | Window, menus, saving, the AI model download and the AI engine |
 | `desktop/cutout.js` | Finds the outline of the subject, in a process of its own |
+| `desktop/raw.js` | Opens RAW photos, in a process of its own |
 | `desktop/get-files.js` | Downloads the outline model and the AI engine |
 | `desktop/installer.nsh` | Removes the AI model when LazyRoom is uninstalled |
 | `desktop/preload.js` | The only bridge between the page and `main.js` |
@@ -113,5 +116,6 @@ The model is Qwen 3.5 9B, set by `FILES` in `desktop/main.js`. The page runs wit
 
 - AI model: [Qwen 3.5 9B](https://huggingface.co/Qwen/Qwen3.5-9B) (Apache 2.0), in the [GGUF version by Unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF), run by [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
 - Outline model: [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (MIT), in the [ONNX version](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX), run by [ONNX Runtime](https://onnxruntime.ai) (MIT)
+- RAW photos: [LibRaw](https://www.libraw.org) (LGPL 2.1, text in `desktop/licenses`), through [libraw-wasm](https://github.com/ybouane/LibRaw-Wasm) (ISC)
 - Built with [Electron](https://www.electronjs.org), set in [IBM Plex Sans](https://github.com/IBM/plex)
 - Interface redesigned with [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0

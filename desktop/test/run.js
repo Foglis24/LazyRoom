@@ -25,6 +25,17 @@ function server() {
   return new Promise(ok => srv.listen(0, '127.0.0.1', () => ok(Object.assign(s, { port: srv.address().port, close: () => { srv.close(); srv.closeAllConnections(); } }))));
 }
 
+// A small RAW photo made here: a grey ramp, with a bright patch on the right whose detail lies above white in the preview-less view.
+function dng(w = 1200, h = 800) {
+  const px = Buffer.alloc(w * h * 2); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const v = x < w * .6 ? 1500 + 9000 * x / w : (y >> 6) % 2 ? 64000 : 44000; px.writeUInt16LE(Math.round(v), (y * w + x) * 2); }
+  const rat = a => { const b = Buffer.alloc(a.length * 8); a.forEach((v, i) => { b.writeInt32LE(Math.round(v * 10000), i * 8); b.writeInt32LE(10000, i * 8 + 4); }); return b; }, sh = a => { const b = Buffer.alloc(a.length * 2); a.forEach((v, i) => b.writeUInt16LE(v, i * 2)); return b; }, lo = v => { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; }, st = s => Buffer.from(s + '\0');
+  const tags = [[254, 4, lo(0)], [256, 4, lo(w)], [257, 4, lo(h)], [258, 3, sh([16])], [259, 3, sh([1])], [262, 3, sh([32803])], [271, 2, st('Test')], [272, 2, st('Test Camera')], [273, 4, null], [274, 3, sh([1])], [277, 3, sh([1])], [278, 4, lo(h)], [279, 4, lo(px.length)], [33421, 3, sh([2, 2])], [33422, 1, Buffer.from([0, 1, 1, 2])], [50706, 1, Buffer.from([1, 4, 0, 0])], [50708, 2, st('Test Camera')], [50714, 4, lo(0)], [50717, 4, lo(65535)], [50721, 10, rat([3.2406, -1.5372, -.4986, -.9689, 1.8758, .0415, .0557, -.204, 1.057])], [50728, 5, rat([1, 1, 1])], [50778, 3, sh([21])]];
+  const size = { 1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 10: 8 }, head = 8 + 2 + tags.length * 12 + 4, extra = []; let at = head; const ifd = Buffer.alloc(head); ifd.write('II'); ifd.writeUInt16LE(42, 2); ifd.writeUInt32LE(8, 4); ifd.writeUInt16LE(tags.length, 8);
+  const more = tags.filter(t => t[2]?.length > 4).reduce((a, t) => a + t[2].length + t[2].length % 2, 0);
+  tags.forEach(([id, ty, v], i) => { const o = 10 + i * 12; v ??= lo(head + more); ifd.writeUInt16LE(id, o); ifd.writeUInt16LE(ty, o + 2); ifd.writeUInt32LE(v.length / size[ty], o + 4); if (v.length <= 4) v.copy(ifd, o + 8); else { ifd.writeUInt32LE(at, o + 8); const pad = v.length % 2 ? Buffer.concat([v, Buffer.alloc(1)]) : v; extra.push(pad); at += pad.length; } });
+  return Buffer.concat([ifd, ...extra, px]);
+}
+
 async function part(name, exe) {
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-test-')), M = path.join(T, 'ai'), srv = await server(); fs.mkdirSync(M); if (name !== 'assistant') for (const f of FAKE) fs.writeFileSync(path.join(M, f.name), f.data); let bad = 0, a, p;
   const check = (what, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} [${name}] ${what}${ok ? '' : ' - got: ' + JSON.stringify(got)}`); };
@@ -114,6 +125,15 @@ async function part(name, exe) {
       for (const u of ['..%2fmain.js', '..%5cmain.js', '%2e%2e%5c%2e%2e%5cmain.js']) is('cannot read outside the page folder: ' + u, await p.evaluate(u => fetch('app://editor/' + u).then(r => r.status), u), 404);
       if (process.argv.includes('--shots')) await p.screenshot({ path: path.join(os.tmpdir(), 'pa-shot.png') });
     },
+    async raw() {
+      await launch(); const f = path.join(T, 'bird.dng'), j = path.join(T, 'broken.nef'); fs.writeFileSync(f, dng()); fs.writeFileSync(j, Buffer.alloc(50000, 7));
+      const open = async x => { const n = await p.locator('#list .pick').count(); await p.setInputFiles('#file', x); return until(n => document.querySelectorAll('#list .pick').length > n && !/Developing|Opening/.test(note.textContent), n); };
+      check('a RAW photo opens', await open(f), await p.textContent('#note')); is('in its own shape', await p.evaluate(() => Math.round(cv.width / cv.height * 100)), 150);
+      const A = [.8, .12], B = [.8, .2], dark = await light(.1, .5), mid = await light(.5, .5), gap = async () => Math.abs(await light(...A) - await light(...B)); check('dark to bright is the right way round', dark < mid && mid < await light(...A), [dark, mid]);
+      await slide('exposure', 1.5); const blown = await gap(); await slide('highlights', -100); const back = await gap(); check('Highlights brings back detail above white', blown <= 2 && back > blown + 8, [blown, back]); const now = await light(...A);
+      await p.waitForTimeout(500); await a.close(); await launch(); await p.waitForTimeout(300); check('after restart: the RAW photo and its edit', Math.abs(await light(...A) - now) < 3, [now, await light(...A)]);
+      const n = await p.locator('#list .pick').count(); await p.setInputFiles('#file', j); check('a broken RAW is refused politely', await until(() => /could not be opened/.test(note.textContent)), await p.textContent('#note')); is('and changes nothing', [await p.locator('#list .pick').count(), Math.abs(await light(...A) - now) < 3], [n, true]);
+    },
     async restart() {
       await launch(); is('starts with one chat', await p.locator('#list .pick').count(), 1);
       await p.setInputFiles('#file', path.join(ROOT, '..', 'editor', 'sample.jpg')); check('own photo opens in a new chat', await until(() => document.querySelectorAll('#list .pick').length === 2 && !document.body.hasAttribute('data-empty')), await p.textContent('#note'));
@@ -131,7 +151,7 @@ async function part(name, exe) {
 
 const i = args.indexOf('--part'), exe = args.find((x, n) => /[\\/]/.test(x) && n !== i + 1);
 if (i >= 0) part(args[i + 1], exe);
-else Promise.all(['assistant', 'files', 'restart', 'masks', 'outline'].map(n => new Promise(done => {
+else Promise.all(['assistant', 'files', 'restart', 'masks', 'outline', 'raw'].map(n => new Promise(done => {
   const c = spawn(process.execPath, [__filename, '--part', n, ...args], { stdio: 'inherit' }), t = setTimeout(() => { console.log(`FAIL [${n}] took longer than 90 seconds`); c.kill(); }, 90000);
   c.on('exit', code => { clearTimeout(t); done(code === 0); });
 }))).then(r => { const ok = r.every(Boolean); console.log(ok ? '\nALL PARTS PASSED' : '\nSOMETHING FAILED'); process.exit(ok ? 0 : 1); });

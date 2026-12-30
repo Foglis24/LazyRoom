@@ -1,6 +1,6 @@
 {
   "name": "lazyroom",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Edit photos by saying what you want, with AI that runs on your own PC",
   "main": "main.js",
   "scripts": {
@@ -29,10 +29,14 @@
       "main.js",
       "preload.js",
       "cutout.js",
+      "raw.js",
+      "licenses/**/*",
       "icon.png",
       "page/**/*",
       "!node_modules/onnxruntime-node/bin/napi-v*/!(${platform})/**",
-      "!node_modules/onnxruntime-node/bin/napi-v*/*/!(${arch})/**"
+      "!node_modules/onnxruntime-node/bin/napi-v*/*/!(${arch})/**",
+      "!node_modules/libraw-wasm/**/*.map",
+      "!node_modules/libraw-wasm/dist/worker.js"
     ],
     "win": {
       "icon": "icon.ico",
@@ -105,6 +109,7 @@
   },
   "private": true,
   "dependencies": {
+    "libraw-wasm": "1.6.0",
     "onnxruntime-node": "^1.31.1"
   },
   "homepage": "https://github.com/Foglis24/LazyRoom",

@@ -126,6 +126,14 @@ function outline(rgba) {
 handle('cutout:has', () => !process.env.PA_NO_CUTOUT && existsSync(CUTTER));
 handle('cutout:find', async rgba => { if (!(rgba?.length === 1024 * 1024 * 4)) throw fail('failed'); return outline(Uint8Array.from(rgba)); });
 
+/* ---- opening RAW photos, each in a helper process that ends afterwards ---- */
+handle('raw:open', (bytes, max) => new Promise((ok, no) => {
+  if (!(bytes?.byteLength > 1000 && bytes.byteLength < 4e8)) return no(fail('failed'));
+  const h = utilityProcess.fork(path.join(__dirname, 'raw.js'), [], { serviceName: 'LazyRoom RAW', stdio: 'ignore' }), t = setTimeout(() => h.kill(), 120000);
+  h.on('message', m => { clearTimeout(t); m.error ? no(Error(m.error)) : ok(m); h.kill(); }); h.on('exit', () => { clearTimeout(t); no(Error('RAW helper stopped')); });
+  h.postMessage({ bytes: new Uint8Array(bytes), max: Math.min(4096, Number(max) || 4096) });
+}));
+
 /* ---- asking the assistant ---- */
 const running = new Map();
 // Extra help for a model of this size: it names where the subject is first, and gets a few worked examples of good practice.

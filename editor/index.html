@@ -114,7 +114,7 @@ nav{display:none}
 </style></head>
 <body data-tab="chat">
 <header><button id="chats" aria-expanded="false" aria-controls="side">Chats</button><h1>LazyRoom</h1>
-<button id="open">Open photo</button><input id="file" type="file" accept="image/*" hidden>
+<button id="open">Open photo</button><input id="file" type="file" accept="image/*,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.raf,.orf,.rw2,.rwl,.dng,.pef,.srw,.3fr,.fff,.iiq,.x3f,.erf,.mrw,.raw" hidden>
 <button id="undo">Undo</button><button id="redo">Redo</button>
 <button id="before" aria-pressed="false" title="Show the original photo; click again for your edit">Before</button>
 <button id="install" hidden>Install app</button>
@@ -164,7 +164,7 @@ precision highp float;in vec2 v;out vec4 o;
 uniform sampler2D src,soft,blurry;uniform vec2 im,px;uniform vec4 crop;uniform vec3 rot;uniform vec4 area;uniform vec2 area2;uniform float mask,plain;
 uniform float exposure,contrast,highlights,shadows,whites,blacks,temp,tint,vibrance,saturation,clarity,sharpen,vignette,subjExposure,subjTemp,subjClarity,bgExposure,bgSaturation,bgBlur;
 uniform float hs[6],hl[6];
-uniform highp sampler2DArray layers;uniform sampler2D calm;uniform vec4 view;uniform float cut,hasSubj,dehaze,noise;uniform int nm,showm;uniform vec4 mA[8],mB[8],mC[8],mD[8];
+uniform highp sampler2DArray layers;uniform sampler2D calm;uniform vec4 view;uniform float cut,hasSubj,dehaze,noise;uniform int nm,showm;uniform float hdr;uniform vec4 mA[8],mB[8],mC[8],mD[8];
 float L(vec3 c){return dot(c,vec3(.2126,.7152,.0722));}
 float hue(vec3 c){float a=max(c.r,max(c.g,c.b)),d=a-min(c.r,min(c.g,c.b));if(d<1e-4)return 0.;float h=a==c.r?(c.g-c.b)/d:a==c.g?2.+(c.b-c.r)/d:4.+(c.r-c.g)/d;return mod(h*60.,360.);}
 void main(){
@@ -190,6 +190,7 @@ void main(){
  c=pow(max(c,0.),vec3(1./2.2));
  float l=L(c),q=min(l,1.),k=1.-q,m=l;
  m+=(highlights+A.z)*.24*smoothstep(.35,1.,q)+(shadows+A.w)*.85*q*k*k*k+whites*.16*q*q*q*q+blacks*.12*k*k*k*k;
+ m+=hdr*min(highlights+A.z,0.)*.65*max(l-1.,0.); // a RAW photo has real detail above white, which Highlights brings back
  float w=clamp(m,0.,1.);m+=(contrast+A.y)*.8*(w*w*(3.-2.*w)-w);
  c=l>.004?c*max(m,0.)/l:c+max(m,0.)-l;
  float h=hue(c),mx=max(c.r,max(c.g,c.b)),sat=mx>0.?(mx-min(c.r,min(c.g,c.b)))/mx:0.;
@@ -214,6 +215,7 @@ if(gl){
  [['layers',3,gl.TEXTURE_2D_ARRAY],['calm',4,gl.TEXTURE_2D]].forEach(([n,i,t])=>{gl.activeTexture(gl.TEXTURE0+i);gl.bindTexture(t,gl.createTexture());gl.uniform1i(U[n],i);for(const x of['WRAP_S','WRAP_T'])gl.texParameteri(t,gl['TEXTURE_'+x],gl.CLAMP_TO_EDGE);gl.texParameteri(t,gl.TEXTURE_MIN_FILTER,gl.LINEAR)});
  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
 }
+if(gl)gl.getExtension('EXT_color_buffer_float')||gl.getExtension('EXT_color_buffer_half_float'); // needed for the smaller copies of a RAW photo
 const canvasOf=(im,max)=>{const f=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.max(1,Math.round(im.width*f));c.height=Math.max(1,Math.round(im.height*f));c.getContext('2d').drawImage(im,0,0,c.width,c.height);return c};
 function blurred(im,size,rad){ // three box blurs, close to a lens-soft look
  const c=canvasOf(im,size),x=c.getContext('2d'),d=x.getImageData(0,0,c.width,c.height),w=c.width,h=c.height;let a=d.data,b=new Uint8ClampedArray(a.length);
@@ -237,9 +239,23 @@ function fit(){const p=$('stage'),b=cropBox(S),pw=b.w*W,ph=b.h*H,f=fitF=Math.max
  Z.x=Math.min(1-vw/2,Math.max(vw/2,Z.x));Z.y=Math.min(1-vh/2,Math.max(vh/2,Z.y));V=[Z.x-vw/2,Z.y-vh/2,vw,vh];cv.style.width=dw+'px';cv.style.height=dh+'px';const k=Math.min(f*z*d,z>1?2:1);
  draw(Math.max(1,Math.round(pw*vw*k)),Math.max(1,Math.round(ph*vh*k)),S,before,showArea,V,!before&&mshow&&dragMode()=='mask'?sel:'');$('zfit').textContent=Math.round(f*z*(devicePixelRatio||1)*100)+'%';handles();histogram()}
 const blobAt=(max,q,s=S,plain=false)=>{const b=cropBox(s),f=Math.min(1,max/Math.max(b.w*W,b.h*H));draw(Math.round(b.w*W*f),Math.round(b.h*H*f),s,plain,false);const p=new Promise(r=>cv.toBlob(r,'image/jpeg',q));return p.finally(paint)};
+/* RAW photos: the camera's own measurements, with far more steps than a JPEG and with detail above white. They start with the brightness of the camera's preview. */
+const half=v=>{if(v<=0)return 0;const e=Math.max(-15,Math.min(15,Math.floor(Math.log2(v))));if(e<-14)return Math.round(v*2**24);const m=Math.round((v/2**e-1)*1024);return m>1023?Math.min(31743,e+16<<10):e+15<<10|m};
+async function toneOf(rgb,thumb){const n=rgb.length/3,step=Math.max(1,Math.floor(n/60000)),x=[];for(let i=0;i<n;i+=step)x.push(((.2126*rgb[i*3]+.7152*rgb[i*3+1]+.0722*rgb[i*3+2])/65535)**(1/2.2));x.sort((a,b)=>a-b);const at=(l,p)=>l[Math.min(l.length-1,Math.floor(p*l.length))];
+ const y=[];let mean=null;try{const c=canvasOf(await createImageBitmap(new Blob([thumb])),300),d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;mean=[0,1,2].map(j=>{let t=0;for(let i=j;i<d.length;i+=4)t+=d[i];return t/(d.length/4)/255});for(let i=0;i<d.length;i+=4)y.push((.2126*d[i]+.7152*d[i+1]+.0722*d[i+2])/255);y.sort((a,b)=>a-b)}catch{}
+ let pts=[[0,0]];if(y.length>1000)for(let i=1;i<48;i++){const a=at(x,i/48),b=at(y,i/48),[u,v]=pts.at(-1);if(b>.93)break;if(a>u+.012)pts.push([a,Math.min(Math.max(b,v),v+(a-u)*4)])}
+ if(pts.length<4){const g=Math.min(3,Math.max(1,.92/Math.max(.05,at(x,.99))));return[0,1,2].map(()=>v=>v*g)} // no usable preview
+ pts=pts.map((p,i)=>i&&i<pts.length-1?[p[0],(pts[i-1][1]+2*p[1]+pts[i+1][1])/4]:p);const e=pts.at(-1),s=pts[Math.max(0,pts.length-5)],k=Math.min(2,Math.max(.8,(e[1]-s[1])/(e[0]-s[0])));
+ const f=v=>{if(v>=e[0])return e[1]+(v-e[0])*k;let i=1;while(pts[i][0]<v)i++;const[a,b]=pts[i-1],[c,d]=pts[i];return b+(d-b)*(v-a)/(c-a)};
+ let mul=[0,1,2].map(j=>{let t=0,m=0;for(let i=j;i<rgb.length;i+=step*3){t+=Math.min(1,f((rgb[i]/65535)**(1/2.2)));m++}return Math.min(1.25,Math.max(.8,mean[j]/Math.max(.02,t/m)))});if(mul.every(v=>Math.abs(v-1)<.1))mul=[1,1,1]; // the camera chose a clearly different white
+ return mul.map(g=>v=>f(v)*g)}
+let developed=[];async function develop(blob){const old=developed.find(d=>d.blob===blob);if(old)return old;const raw=await use('raw');if(!raw)throw Error('no raw');note('Developing the RAW photo…');
+ const{w,h,cut,rgb,thumb}=await raw.open(await blob.arrayBuffer(),Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE))),tone=await toneOf(rgb,thumb),f=tone.map(()=>new Uint16Array(65536)),b=tone.map(()=>new Uint8Array(65536));for(let i=0;i<65536;i++)for(let j=0;j<3;j++){const v=tone[j]((i/65535)**(1/2.2));f[j][i]=half(v);b[j][i]=Math.round(255*Math.min(1,Math.max(0,v)))}
+ const n=w*h,hdr=new Uint16Array(n*4),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),d=x.createImageData(w,h);for(let i=0,p=0,q=0;i<n;i++,q+=4){for(let j=0;j<3;j++){const v=rgb[p++];hdr[q+j]=f[j][v];d.data[q+j]=b[j][v]}hdr[q+3]=15360;d.data[q+3]=255}x.putImageData(d,0,0);
+ const r={blob,c,hdr,cut};developed=[r,...developed].slice(0,2);return r}
 let turn=0;async function load(blob,name){
- const my=++turn,im=await createImageBitmap(blob);if(my!==turn)return false;const c=canvasOf(im,Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)));const cut=c.width<im.width;W=c.width;H=c.height;
- [c,blurred(c,320,5),blurred(c,900,6)].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,t);if(!i)gl.generateMipmap(gl.TEXTURE_2D)});
+ const my=++turn;let dev=null;const im=await createImageBitmap(blob).catch(async()=>{dev=await develop(blob)});if(my!==turn)return false;const c=dev?dev.c:canvasOf(im,Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)));const cut=dev?dev.cut:c.width<im.width;W=c.width;H=c.height;
+ [c,blurred(c,320,5),blurred(c,900,6)].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);if(dev&&!i)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,W,H,0,gl.RGBA,gl.HALF_FLOAT,dev.hdr);else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,t);if(!i)gl.generateMipmap(gl.TEXTURE_2D)});gl.uniform1f(U.hdr,+!!dev);
  freshMasks(c);Z={z:1,x:.5,y:.5};photoName=name;ready=true;note(cut?'This photo was reduced to 4096 px on its long side for editing.':'');return true}
 
 /* ---------- 2b. Masks ----------
@@ -390,7 +406,7 @@ const make=()=>({id:uid(),title:'',photo:'',name:'',t:Date.now(),S:{...DEF},hist
 const freePhoto=id=>{if(id&&id!='sample'&&!all.some(x=>x.photo==id)){delete blobs[id];idb('readwrite',s=>{s.delete(id+':cut');return s.delete(id)}).catch(()=>{})}}; // forget a photo no chat uses
 /* An empty chat takes the photo. A chat that already has one keeps it, and the new photo gets a new chat. */
 async function openFile(f){if(!f)return;note('Opening…');const name=f.name.replace(/\.[^.]+$/,'')||'photo';
- try{if(!await load(f,name))return}catch{return note('This file could not be opened. Use a JPEG, PNG or WebP; export RAW and HEIC files as JPEG first.')}
+ try{if(!await load(f,name))return}catch{return note('This file could not be opened. JPEG, PNG, WebP and most camera RAW files work. Export HEIC and TIFF files as JPEG first.')}
  let c=C;if(c.id)stash();if(!c.id||(c.photo&&!c.lost)){if(c.id)store(c);c=make();all.push(c)}
  const was=c.photo,back=c.lost;c.photo='p:'+uid();c.name=name;c.lost=false;c.t=Date.now();freePhoto(was);shown=c.photo;blobs[c.photo]=f;cv.style.opacity='';
  const id=c.photo;idb('readwrite',s=>s.put({blob:f,name},id)).catch(()=>note('This photo could not be stored, so you will need to add it again after a reload.'));
