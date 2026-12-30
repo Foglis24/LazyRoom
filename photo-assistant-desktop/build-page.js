@@ -1,0 +1,17 @@
+// Turns the web version of the editor into the page this program shows.
+const fs = require('fs'), path = require('path'), W = path.join(__dirname, '..', 'photo-assistant'), P = path.join(__dirname, 'page');
+let s = fs.readFileSync(path.join(W, 'index.html'), 'utf8');
+const r = (a, b) => { if (s.split(a).length !== 2) throw Error('Expected exactly one: ' + a.slice(0, 60)); s = s.replace(a, () => b); };
+r(s.match(/<link rel="stylesheet" href="https:\/\/fonts[^>]*>/)[0], '<link rel="stylesheet" href="fonts.css">\n<script src="shim.js"></script>');
+r('</style></head>', '*{scrollbar-width:thin;scrollbar-color:#ffffff40 transparent}#ideas{scrollbar-width:none;flex-wrap:wrap}#keybox{border:1px solid #ffffff30;border-radius:28px;background:#16323b;color:inherit;width:min(460px,92vw);padding:24px}#keybox::backdrop{background:#04101499}#keybox form{display:block;padding:0}#keybox h2{margin:0 0 8px;font-weight:500}#keybox p{margin:0 0 14px;color:var(--dim)}#keybox input{width:100%;min-height:46px;border-radius:23px;border:1px solid #ffffff2b;background:#081a20;padding:0 16px;margin:14px 0 10px}#keybox div{display:flex;flex-wrap:wrap;gap:8px}#keysay{min-height:1.5em}\n</style></head>');
+r('<button id="install" hidden>Install app</button>', '<button id="keys">Claude key</button><button id="install" hidden></button>');
+r('<script>\n{\nconst $=', `<dialog id="keybox"><form id="keyform"><h2>Connect Claude</h2><p>The assistant needs a Claude API key. It is paid separately from a Claude subscription. The key is encrypted and stays on this computer.</p><button type="button" id="keyget">Get a key in the browser</button><input id="key" type="password" autocomplete="off" aria-label="Claude API key" placeholder="Paste your key here"><p id="keysay" role="status"></p><div><button id="keyok" class="main">Save key</button><button type="button" id="keyno">Close</button><button type="button" id="keyoff" hidden>Remove key</button></div></form></dialog>
+<script>\n{\nconst $=`);
+r('with only this JSON: {"reply":"one or two short plain sentences on what you did and why","changes":{"settingName":number}}', 'as JSON: {"reply":"one or two short plain sentences on what you did and why","changes":[{"setting":"settingName","value":number}]}');
+r('changes:Object.fromEntries((m.diff||[]).map(d=>[d[0],d[2]]))', 'changes:(m.diff||[]).map(d=>({setting:d[0],value:d[2]}))');
+r('opt={cache:false,signal:ctl.signal}', 'opt={settings:Object.keys(INFO),signal:ctl.signal}');
+r("const FAIL={", "const FAIL={no_key:'I need a Claude key before I can help. Add one with the “Claude key” button. The sliders work without it.',bad_key:'Claude did not accept the saved key. Open “Claude key” and add a new one.',no_credit:'Your Claude API account is out of credit. Add some on platform.claude.com, then try again.',offline:'I can’t reach Claude. Check your internet connection and try again.',");
+r('or your usage limit is reached', 'or your API limit is reached');
+fs.rmSync(P, { recursive: true, force: true }); fs.mkdirSync(P);
+fs.writeFileSync(path.join(P, 'index.html'), s); fs.copyFileSync(path.join(__dirname, 'shim.js'), path.join(P, 'shim.js')); fs.copyFileSync(path.join(W, 'sample.jpg'), path.join(P, 'sample.jpg'));
+fs.writeFileSync(path.join(P, 'fonts.css'), [400, 500, 600].map(w => { const f = `fredoka-latin-${w}-normal.woff2`; fs.copyFileSync(path.join(__dirname, 'node_modules/@fontsource/fredoka/files', f), path.join(P, f)); return `@font-face{font-family:Fredoka;font-weight:${w};src:url(${f}) format("woff2")}`; }).join('\n'));

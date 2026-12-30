@@ -1,0 +1,24 @@
+{
+  "name": "photo-editing-assistant",
+  "version": "1.0.0",
+  "description": "Edit photos by talking to Claude",
+  "main": "main.js",
+  "scripts": {
+    "test": "xvfb-run -a node test/run.js test",
+    "page": "node build-page.js",
+    "start": "node build-page.js && electron .",
+    "windows": "node build-page.js && electron-packager . --platform=win32 --arch=x64 --icon=icon.ico --out=dist --overwrite --asar --ignore=^/dist --ignore=^/test --ignore=[.]zip"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@fontsource/fredoka": "^6.0.0",
+    "electron": "^45.8.3"
+  },
+  "productName": "Photo Editing Assistant"
+}
