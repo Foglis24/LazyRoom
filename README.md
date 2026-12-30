@@ -1,12 +1,12 @@
 # LazyRoom
 
-A photo editor for Windows that you talk to. Say what you want, such as "make the heron stand out" or "a little warmer", and it moves the editing sliders for you. The AI runs on your own PC, so your photos stay there.
+A photo editor for Windows and Linux that you talk to. Say what you want, such as "make the heron stand out" or "a little warmer", and it moves the editing sliders for you. The AI runs on your own PC, so your photos stay there.
 
 ![LazyRoom with a heron photo, the sliders on the left and the chat on the right](docs/lazyroom.png)
 
 ## What it does
 
-- **Edits by request.** Type what you want, or dictate it with Windows + H. It tells you what it changed.
+- **Edits by request.** Type what you want, or on Windows dictate it with Windows + H. It tells you what it changed.
 - **Leaves you in control.** Every change is a normal slider you can move, undo or reset.
 - **Covers the basics.** Light, colour, crop, sharpening, dehaze, noise reduction, vignette, a histogram and a mixer for single colours.
 - **Finds the exact outline of the subject.** The background can go darker, calmer or blurrier without touching the bird.
@@ -21,13 +21,14 @@ A photo editor for Windows that you talk to. Say what you want, such as "make th
 
 ## What you need
 
-- Windows 10 or 11, 64-bit
+- Windows 10 or 11, 64-bit, or CachyOS or another Arch-based Linux, 64-bit
+- 16 GB of memory is sensible
 - About 8 GB of free disk space, mostly for the AI model
 - A graphics card with 8 GB of memory or more is a sensible starting point. LazyRoom was built and tested on a 12 GB NVIDIA RTX 2060, where an answer usually takes about 5 seconds and the first one after opening takes longer. Nothing smaller has been tested, and neither has a PC without a graphics card, where it would be very slow.
 
 The sliders, masks, crop and saving work without the AI model.
 
-## Install
+## Install on Windows
 
 1. Download `LazyRoom-Setup` from the [Releases page](../../releases) and open it.
 2. In LazyRoom, click **Assistant**, then **Download**. This gets the AI model, once. If it is interrupted, press **Download** again and it carries on.
@@ -35,9 +36,26 @@ The sliders, masks, crop and saving work without the AI model.
 
 The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**, if you trust this page.
 
+## Install on CachyOS or Arch Linux
+
+1. Download `LazyRoom-1.3.0-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
+2. Open a terminal and run:
+   ```
+   sudo pacman -U ~/Downloads/LazyRoom-1.3.0-x86_64.pkg.tar.xz
+   ```
+3. Open **LazyRoom** from the application menu, click **Assistant**, then **Download**.
+
+The graphics card is used through Vulkan, so its normal driver must be installed. CachyOS usually does that for you. **Speak** and **Read aloud** are Windows only.
+
+To remove it: `sudo pacman -R lazyroom`. The AI model stays in `~/.local/share/lazyroom`; delete that folder to get the 7 GB back.
+
+It was tested on CachyOS running inside Windows, not yet on a PC that runs CachyOS itself.
+
+## Good to know
+
 If you already have `qwen3.5:9b` in Ollama, LazyRoom uses those files and there is nothing to download. Ollama itself does not need to run.
 
-Installing a newer version keeps everything. Uninstalling removes the AI model and keeps your chats.
+Installing a newer version keeps everything. Uninstalling on Windows removes the AI model and keeps your chats.
 
 ## Things to try
 
@@ -71,7 +89,8 @@ cd desktop
 npm install
 npm start           # run the app
 npm test            # automated test with a pretend AI engine; uses the real outline model
-npm run installer   # build the Windows installer into desktop/dist
+npm run installer   # on Windows: build the installer into desktop/dist
+npm run package:linux   # on Arch or CachyOS: build the package into desktop/dist
 ```
 
 The first of these also downloads the outline model (115 MB) and the AI engine (30 MB), and checks them.

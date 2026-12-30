@@ -1,6 +1,6 @@
 // The native side: window, menus, saving files and the assistant, which is an AI model run on this computer by llama.cpp.
 const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, nativeTheme, net, utilityProcess } = require('electron');
-const fs = require('fs/promises'), { existsSync, cpSync, createWriteStream, createReadStream } = require('fs'), path = require('path'), { pathToFileURL } = require('url'), { spawn } = require('child_process'), nodeNet = require('net'), crypto = require('crypto'), { Readable } = require('stream'), { pipeline } = require('stream/promises');
+const fs = require('fs/promises'), { existsSync, cpSync, createWriteStream, createReadStream, constants: { R_OK } } = require('fs'), path = require('path'), { pathToFileURL } = require('url'), { spawn } = require('child_process'), nodeNet = require('net'), crypto = require('crypto'), { Readable } = require('stream'), { pipeline } = require('stream/promises');
 
 const PAGE = path.join(__dirname, 'page');
 const TEST = process.env.PA_AI_TEST ? JSON.parse(process.env.PA_AI_TEST) : {}; // {port, files, dir} for the automated test
@@ -20,14 +20,16 @@ const HF = 'https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b
 const FILES = TEST.files || [
   { name: 'Qwen3.5-9B-Q4_K_M.gguf', url: HF + 'Qwen3.5-9B-Q4_K_M.gguf', size: 5680522464, sha: '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8' },
   { name: 'Qwen3.5-9B-mmproj-BF16.gguf', url: HF + 'mmproj-BF16.gguf', size: 921705024, sha: '853698ce7aa6c7ba732478bad280240969ddf7b0fcbf93900046f63903a83383' }];
-const MODELS = TEST.dir || path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'LazyRoom', 'ai'); // not the roaming folder, it is far too big for that
+const HOME = app.getPath('home'), WIN = process.platform === 'win32';
+const MODELS = TEST.dir || (WIN ? path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'LazyRoom', 'ai') : path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'lazyroom', 'ai')); // not the roaming or settings folder, it is far too big for that
 // Someone who already got this model through Ollama does not need to download it again: Ollama keeps the same model as two plain files.
-const BLOBS = TEST.dir ? '' : path.join(process.env.OLLAMA_MODELS || path.join(app.getPath('home'), '.ollama', 'models'), 'blobs');
+// On Linux it may run as a service with a folder of its own: /var/lib/ollama on Arch and CachyOS, /usr/share/ollama with Ollama's own installer.
+const BLOBS = TEST.dir ? [] : [process.env.OLLAMA_MODELS, path.join(HOME, '.ollama', 'models'), ...(WIN ? [] : ['/var/lib/ollama', '/var/lib/ollama/models', '/var/lib/ollama/.ollama/models', '/usr/share/ollama/.ollama/models'])].filter(Boolean).map(d => path.join(d, 'blobs'));
 const FROM_OLLAMA = [['sha256-02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d', 5629109120], ['sha256-f836f08f921193f4d6b6a6952dba0a6fb116759d26a757bcb395d570d73976ca', 921704832]];
 const sizeOf = f => fs.stat(f).then(s => s.size, () => 0);
 async function modelFiles() { // the two paths, or null when something is missing
-  for (const set of [FILES.map(f => [path.join(MODELS, f.name), f.size]), ...(BLOBS ? [FROM_OLLAMA.map(([n, z]) => [path.join(BLOBS, n), z])] : [])])
-    if ((await Promise.all(set.map(async ([f, z]) => (await sizeOf(f)) === z))).every(Boolean)) return set.map(x => x[0]);
+  for (const set of [FILES.map(f => [path.join(MODELS, f.name), f.size]), ...BLOBS.map(d => FROM_OLLAMA.map(([n, z]) => [path.join(d, n), z]))])
+    if ((await Promise.all(set.map(async ([f, z]) => (await sizeOf(f)) === z && fs.access(f, R_OK).then(() => true, () => false)))).every(Boolean)) return set.map(x => x[0]);
   return null;
 }
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
@@ -74,7 +76,7 @@ async function download() {
 }
 
 /* ---- the engine that runs the model: llama.cpp, in its own process ---- */
-const ENGINE = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
+const ENGINE = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'engine', WIN ? 'llama-server.exe' : 'llama-server');
 let child = null, starting = null, base = TEST.port ? 'http://127.0.0.1:' + TEST.port : '', key = '';
 const freePort = () => new Promise((ok, no) => { const s = nodeNet.createServer().on('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 async function launch(files, extra) {
@@ -105,16 +107,21 @@ handle('ai:download', () => { download(); });
 
 /* ---- finding the outline of the subject, in a helper process of its own ---- */
 const CUTTER = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'models', 'birefnet-lite-fp16.onnx');
-let helper = null, jobs = new Map(), jobId = 0, rest = 0;
+let helper = null, jobs = new Map(), jobId = 0, rest = 0, careful = false, quitting = false;
+app.on('before-quit', () => { quitting = true; });
 const stopHelper = () => { helper?.kill(); helper = null; };
+function startHelper() {
+  const h = helper = utilityProcess.fork(path.join(__dirname, 'cutout.js'), [CUTTER, careful ? 'cpu' : ''], { serviceName: 'LazyRoom outline', stdio: 'ignore' });
+  h.on('message', m => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); m.error ? j.no(Error(m.error)) : j.ok(m.mask); if (!jobs.size) rest = setTimeout(stopHelper, 90000); }); // gives the graphics memory back when it is not needed
+  h.on('exit', () => {
+    if (helper !== h) return; helper = null; if (!jobs.size || quitting) return;
+    if (!careful) { careful = true; startHelper(); for (const [id, j] of jobs) helper.postMessage({ id, rgba: j.rgba }); return; } // a graphics driver can take the whole process down: once more, on the processor
+    for (const j of jobs.values()) j.no(Error('helper stopped')); jobs.clear();
+  });
+}
 function outline(rgba) {
-  clearTimeout(rest);
-  if (!helper) {
-    const h = helper = utilityProcess.fork(path.join(__dirname, 'cutout.js'), [CUTTER], { serviceName: 'LazyRoom outline', stdio: 'ignore' });
-    h.on('message', m => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); m.error ? j.no(Error(m.error)) : j.ok(m.mask); if (!jobs.size) rest = setTimeout(stopHelper, 90000); }); // gives the graphics memory back when it is not needed
-    h.on('exit', () => { if (helper === h) helper = null; for (const j of jobs.values()) j.no(Error('helper stopped')); jobs.clear(); });
-  }
-  return new Promise((ok, no) => { const id = ++jobId; jobs.set(id, { ok, no }); helper.postMessage({ id, rgba }); });
+  clearTimeout(rest); if (!helper) startHelper();
+  return new Promise((ok, no) => { const id = ++jobId; jobs.set(id, { ok, no, rgba }); helper.postMessage({ id, rgba }); });
 }
 handle('cutout:has', () => !process.env.PA_NO_CUTOUT && existsSync(CUTTER));
 handle('cutout:find', async rgba => { if (!(rgba?.length === 1024 * 1024 * 4)) throw fail('failed'); return outline(Uint8Array.from(rgba)); });
@@ -221,7 +228,8 @@ app.whenReady().then(() => {
   protocol.handle('app', async req => {
     const u = new URL(req.url), file = path.normalize(path.join(PAGE, decodeURIComponent(u.pathname)));
     if (u.host !== 'editor' || !file.startsWith(PAGE + path.sep)) return new Response('Not found', { status: 404 });
-    const r = await net.fetch(pathToFileURL(file).toString()), h = new Headers(r.headers);
+    const r = await net.fetch(pathToFileURL(file).toString()).catch(() => null); if (!r) return new Response('Not found', { status: 404 });
+    const h = new Headers(r.headers);
     h.set('Content-Security-Policy', CSP);
     return new Response(r.body, { status: r.status, headers: h });
   });

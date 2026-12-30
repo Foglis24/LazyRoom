@@ -1,6 +1,6 @@
 // Drives the real program against a pretend llama.cpp engine. The AI model and the internet are not needed.
 //   npm test                     tests the source
-//   npm test -- "C:\...\X.exe"   tests a built program instead
+//   npm test -- "C:\...\X.exe"   tests a built program instead (on Linux: its full path)
 // The parts share nothing (own server, own data folder), so they run at the same time.
 // On Linux without a screen, run it as: xvfb-run -a npm test
 const { _electron } = require('playwright-core'), { spawn } = require('child_process');
@@ -32,7 +32,7 @@ async function part(name, exe) {
   const launch = async (outline = false) => { // the outline model is large, so only the part that tests it loads it
     const env = { ...process.env, PA_AI_TEST: JSON.stringify({ port: srv.port, dir: M, files: FAKE.map(f => ({ name: f.name, size: f.size, sha: f.sha, url: 'http://127.0.0.1:' + srv.port + '/' + f.name })) }) }; if (outline) delete env.PA_NO_CUTOUT; else env.PA_NO_CUTOUT = '1'; delete env.ELECTRON_RUN_AS_NODE;
     a = await _electron.launch({ executablePath: exe || require('electron'), env, args: [
-      ...(linux ? ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), '--user-data-dir=' + T, ...(exe ? [] : [ROOT])] });
+      ...(linux ? [...(process.getuid() ? [] : ['--no-sandbox']), '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), '--user-data-dir=' + T, ...(exe ? [] : [ROOT])] });
     is('uses the temporary data folder', path.resolve(await a.evaluate(({ app }) => app.getPath('userData'))).toLowerCase(), path.resolve(T).toLowerCase());
     p = await a.firstWindow(); p.setDefaultTimeout(8000);
     p.on('pageerror', e => check('no page error', false, e.message));
@@ -129,7 +129,7 @@ async function part(name, exe) {
   process.exit(bad ? 1 : 0);
 }
 
-const i = args.indexOf('--part'), exe = args.find((x, n) => /\.exe$/i.test(x) && n !== i + 1);
+const i = args.indexOf('--part'), exe = args.find((x, n) => /[\\/]/.test(x) && n !== i + 1);
 if (i >= 0) part(args[i + 1], exe);
 else Promise.all(['assistant', 'files', 'restart', 'masks', 'outline'].map(n => new Promise(done => {
   const c = spawn(process.execPath, [__filename, '--part', n, ...args], { stdio: 'inherit' }), t = setTimeout(() => { console.log(`FAIL [${n}] took longer than 90 seconds`); c.kill(); }, 90000);

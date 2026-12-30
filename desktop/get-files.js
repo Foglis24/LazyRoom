@@ -9,15 +9,20 @@ async function outline() {
 }
 async function engine() {
   const VER = 'b13833', dir = path.join(__dirname, 'engine'), mark = path.join(dir, 'version.txt');
-  if (process.platform !== 'win32' || (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8') === VER)) return;
+  const KIND = { win32: ['win-vulkan-x64.zip', '221487da2935036c39490834dce89d7c0382c9289fd61bfd08d33a2dc9a90b44'], linux: ['ubuntu-vulkan-x64.tar.gz', 'b3d43f8e7dcee8d7731c7de9540c7a9ade73b1ebc26f75d0d0d0e1d17045b56e'] }[process.platform];
+  if (!KIND || (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8') === VER + process.platform)) return;
   console.log('Downloading the AI engine (30 MB)...');
-  const b = await get(`https://github.com/ggml-org/llama.cpp/releases/download/${VER}/llama-${VER}-bin-win-vulkan-x64.zip`, '221487da2935036c39490834dce89d7c0382c9289fd61bfd08d33a2dc9a90b44');
+  const b = await get(`https://github.com/ggml-org/llama.cpp/releases/download/${VER}/llama-${VER}-bin-${KIND[0]}`, KIND[1]);
   const tmp = path.join(__dirname, 'engine-tmp'); for (const d of [tmp, dir]) { fs.rmSync(d, { recursive: true, force: true }); fs.mkdirSync(d); }
-  fs.writeFileSync(path.join(tmp, 'e.zip'), b); execFileSync(path.join(process.env.SystemRoot, 'System32', 'tar.exe'), ['-xf', 'e.zip'], { cwd: tmp });
+  const win = process.platform === 'win32'; fs.writeFileSync(path.join(tmp, 'e'), b); execFileSync(win ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xf', 'e'], { cwd: tmp });
+  if (!win) { // one folder inside, where each library also has shorter names that are links to it
+    const from = path.join(tmp, fs.readdirSync(tmp).find(f => fs.statSync(path.join(tmp, f)).isDirectory()));
+    for (const f of fs.readdirSync(from)) if (/^(llama-server|lib(llama|llama-common|llama-server-impl|mtmd|ggml.*|omp|gomp)\.so[.\d]*|LICENSE.*)$/.test(f) && !/rpc/.test(f)) fs.cpSync(path.join(from, f), path.join(dir, f), { verbatimSymlinks: true });
+  }
   for (const f of fs.readdirSync(tmp)) if (/^(llama-server(-impl)?\.(exe|dll)|llama(-common)?\.dll|mtmd\.dll|libomp\.dll|ggml(-base|-vulkan|-cpu-.*)?\.dll|LICENSE.*)$/.test(f)) fs.copyFileSync(path.join(tmp, f), path.join(dir, f));
   // Microsoft's C++ runtime, which both AI parts need and a new PC may not have. Microsoft allows shipping these files next to a program.
-  for (const f of ['msvcp140', 'msvcp140_1', 'msvcp140_atomic_wait', 'vcruntime140', 'vcruntime140_1']) fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', f + '.dll'), path.join(dir, f + '.dll'));
+  if (win) for (const f of ['msvcp140', 'msvcp140_1', 'msvcp140_atomic_wait', 'vcruntime140', 'vcruntime140_1']) fs.copyFileSync(path.join(process.env.SystemRoot, 'System32', f + '.dll'), path.join(dir, f + '.dll'));
   fs.writeFileSync(path.join(dir, 'LICENSE-llama.cpp'), Buffer.from(await (await fetch(`https://raw.githubusercontent.com/ggml-org/llama.cpp/${VER}/LICENSE`)).arrayBuffer()));
-  fs.rmSync(tmp, { recursive: true, force: true }); fs.writeFileSync(mark, VER);
+  fs.rmSync(tmp, { recursive: true, force: true }); fs.writeFileSync(mark, VER + process.platform);
 }
 Promise.all([outline(), engine()]).catch(e => { console.error(e.message); process.exit(1); });

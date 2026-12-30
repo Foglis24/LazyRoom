@@ -1,6 +1,6 @@
 {
   "name": "lazyroom",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Edit photos by saying what you want, with AI that runs on your own PC",
   "main": "main.js",
   "scripts": {
@@ -8,7 +8,8 @@
     "page": "node build-page.js",
     "start": "node get-files.js && node build-page.js && electron .",
     "installer": "node get-files.js && node build-page.js && electron-builder --win nsis --x64 --publish never",
-    "files": "node get-files.js"
+    "files": "node get-files.js",
+    "package:linux": "node get-files.js && node build-page.js && electron-builder --linux pacman --x64 --publish never"
   },
   "author": "LazyRoom",
   "devDependencies": {
@@ -30,12 +31,22 @@
       "cutout.js",
       "icon.png",
       "page/**/*",
-      "!node_modules/onnxruntime-node/bin/napi-v*/{darwin,linux}/**",
-      "!node_modules/onnxruntime-node/bin/napi-v*/win32/arm64/**"
+      "!node_modules/onnxruntime-node/bin/napi-v*/!(${platform})/**",
+      "!node_modules/onnxruntime-node/bin/napi-v*/*/!(${arch})/**"
     ],
     "win": {
       "icon": "icon.ico",
-      "target": "nsis"
+      "target": "nsis",
+      "extraResources": [
+        {
+          "from": "engine",
+          "to": "app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v6/win32/x64",
+          "filter": [
+            "msvcp*.dll",
+            "vcruntime*.dll"
+          ]
+        }
+      ]
     },
     "nsis": {
       "oneClick": true,
@@ -59,19 +70,44 @@
       {
         "from": "engine",
         "to": "engine"
-      },
-      {
-        "from": "engine",
-        "to": "app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v6/win32/x64",
-        "filter": [
-          "msvcp*.dll",
-          "vcruntime*.dll"
-        ]
       }
-    ]
+    ],
+    "linux": {
+      "target": "pacman",
+      "executableName": "lazyroom",
+      "icon": "icon.png",
+      "category": "Graphics",
+      "synopsis": "Edit photos by saying what you want, with AI that runs on your own PC",
+      "maintainer": "LazyRoom <local@localhost>",
+      "desktop": {
+        "entry": {
+          "StartupWMClass": "lazyroom",
+          "Keywords": "photo;editor;mask;"
+        }
+      }
+    },
+    "pacman": {
+      "artifactName": "LazyRoom-${version}-x86_64.pkg.tar.xz",
+      "compression": "xz",
+      "depends": [
+        "gtk3",
+        "nss",
+        "alsa-lib",
+        "libnotify",
+        "libxss",
+        "libxtst",
+        "xdg-utils",
+        "at-spi2-core",
+        "vulkan-icd-loader",
+        "gcc-libs"
+      ]
+    }
   },
   "private": true,
   "dependencies": {
     "onnxruntime-node": "^1.31.1"
-  }
+  },
+  "homepage": "https://github.com/Foglis24/LazyRoom",
+  "desktopName": "lazyroom.desktop",
+  "license": "UNLICENSED"
 }

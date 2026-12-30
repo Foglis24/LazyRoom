@@ -19,7 +19,7 @@ sample.json = async (input, o) => {
 const tts = { speak: text => new Promise((ok, no) => { speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(text); u.onend = ok; u.onerror = no; speechSynthesis.speak(u); }), stop: () => speechSynthesis.cancel() };
 const downloads = { save: async f => un(native.save(f.filename, await f.data.arrayBuffer())) };
 const cutout = { find: async rgba => un(native.cutout(rgba)) };
-window.claude = { use: async k => k === 'cutout' ? (await un(native.hasCutout()).catch(() => false)) ? cutout : null : ({ sample, tts, downloads })[k] || null };
+window.claude = { use: async k => k === 'cutout' ? (await un(native.hasCutout()).catch(() => false)) ? cutout : null : ({ sample, tts: native.linux ? null : tts, downloads })[k] || null };
 addEventListener('DOMContentLoaded', () => {
   const $ = i => document.getElementById(i), d = $('aibox'); let timer = 0;
   const TEXT = { ready: 'Ready. It runs on this computer, so your photos stay here and it works without internet.', no_model: 'The assistant needs a one-time download of about 7 GB. After that it works without internet.' };
@@ -29,7 +29,7 @@ addEventListener('DOMContentLoaded', () => {
     if (d.open) timer = setTimeout(look, 1000); };
   $('ai').onclick = () => { if (!d.open) { $('aisay').textContent = 'Checking…'; $('aibar').hidden = $('aiget').hidden = true; d.showModal(); look(); } };
   $('aiget').onclick = async () => { await native.download(); look(); }; $('aino').onclick = () => d.close(); d.onclose = () => clearTimeout(timer);
-  // Windows and macOS have dictation built in; it types straight into the box
-  $('mic').hidden = false; $('mic').onclick = () => { $('box').focus(); $('note').textContent = native.mac ? 'Now start Dictation: press the microphone key, or choose Edit › Start Dictation.' : 'Now press Windows + H and speak. Your words appear in the box.'; };
+  // Windows and macOS have dictation built in, Linux does not; it types straight into the box
+  $('mic').hidden = native.linux; $('mic').onclick = () => { $('box').focus(); $('note').textContent = native.mac ? 'Now start Dictation: press the microphone key, or choose Edit › Start Dictation.' : 'Now press Windows + H and speak. Your words appear in the box.'; };
 });
 }
