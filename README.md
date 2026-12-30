@@ -41,10 +41,10 @@ The installer is not signed, so Windows may show "Windows protected your PC". Ch
 
 ## Install on Arch Linux
 
-1. Download `LazyRoom-1.5.1-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
+1. Download `LazyRoom-1.5.2-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
 2. Open a terminal and run:
    ```
-   sudo pacman -U ~/Downloads/LazyRoom-1.5.1-x86_64.pkg.tar.xz
+   sudo pacman -U ~/Downloads/LazyRoom-1.5.2-x86_64.pkg.tar.xz
    ```
 3. Open **LazyRoom** from the application menu, click **Assistant**, then **Download**.
 
@@ -52,16 +52,16 @@ The graphics card is used through Vulkan, so its normal driver must be installed
 
 To remove it: `sudo pacman -R lazyroom`. The AI model stays in `~/.local/share/lazyroom`; delete that folder to get the 7 GB back.
 
-It was tested on CachyOS running inside Windows, not yet on a PC that runs CachyOS itself.
+This version was tested on CachyOS running inside Windows, not yet on a PC that runs CachyOS itself. Lite has been.
 
 ## LazyRoom Lite, for a laptop with 4 GB of memory
 
 Lite is the same editor for CachyOS and other Arch-based Linux, made for computers with little memory and no strong graphics card. It installs next to the normal version, with its own chats.
 
-1. Download `LazyRoom-Lite-1.5.1-x86_64.pkg.tar.xz` from the [LazyRoom Lite release](../../releases/tag/v1.5.1-lite).
+1. Download `LazyRoom-Lite-1.5.2-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
 2. Open a terminal and run:
    ```
-   sudo pacman -U ~/Downloads/LazyRoom-Lite-1.5.1-x86_64.pkg.tar.xz
+   sudo pacman -U ~/Downloads/LazyRoom-Lite-1.5.2-x86_64.pkg.tar.xz
    ```
 3. Open **LazyRoom Lite** from the application menu. There is no AI model to download.
 
@@ -76,7 +76,7 @@ Lite is the same editor for CachyOS and other Arch-based Linux, made for compute
 
 Lite is best at short, direct requests, such as "darken the sky", "a bit less" or "λίγο πιο ζεστό". About 4 out of 5 requests it had never seen before were understood. Most others get "I did not understand that", and nothing changes.
 
-In a test limited to 1.5 GB of memory and two processor cores, it opened a 36-megapixel RAW photo, found the outline and enlarged a crop, using at most about 1.3 GB. That was CachyOS inside Windows on a faster PC, so a real laptop will take longer. To remove it: `sudo pacman -R lazyroom-lite`.
+In a test limited to 1.5 GB of memory and two processor cores, it opened a 36-megapixel RAW photo, found the outline and enlarged a crop, using at most about 1.3 GB. That was CachyOS inside Windows on a faster PC, so a real laptop will take longer. Lite has since been used on a CachyOS laptop with 4 GB of memory, where it works well. To remove it: `sudo pacman -R lazyroom-lite`.
 
 ## Good to know
 
@@ -142,6 +142,10 @@ The first of these also downloads the outline models (115 MB, and 88 MB for Lite
 | `desktop/test/run.js` | The automated test |
 
 The model is Qwen 3.5 9B, set by `FILES` in `desktop/main.js`. The page runs with context isolation and sandboxing on, Node integration off, and a strict content security policy.
+
+## Licence
+
+LazyRoom is free to use, change and share under the [MIT licence](LICENSE). The parts made by others keep their own licences; the texts are in [`desktop/licenses`](desktop/licenses).
 
 ## Credits
 

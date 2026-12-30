@@ -192,7 +192,7 @@ async function part(name, exe) {
   process.exit(bad ? 1 : 0);
 }
 
-const i = args.indexOf('--part'), exe = args.find((x, n) => /[\\/]/.test(x) && n !== i + 1);
+const i = args.indexOf('--part'), exe = args.find((x, n) => /[\\/]/.test(x) && (i < 0 || n !== i + 1));
 if (i >= 0) part(args[i + 1], exe);
 else Promise.all([...(LITE ? [] : ['assistant']), 'files', 'restart', 'masks', 'outline', 'raw', 'compare', 'upscale', ...(LITE || !exe ? ['lite'] : [])].map(n => new Promise(done => {
   const c = spawn(process.execPath, [__filename, '--part', n, ...args], { stdio: 'inherit' }), t = setTimeout(() => { console.log(`FAIL [${n}] took longer than 90 seconds`); c.kill(); }, 90000);

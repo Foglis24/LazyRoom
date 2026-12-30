@@ -1,6 +1,6 @@
 {
   "name": "lazyroom",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "description": "Edit photos by saying what you want, with AI that runs on your own PC",
   "main": "main.js",
   "scripts": {
@@ -121,5 +121,5 @@
   },
   "homepage": "https://github.com/Foglis24/LazyRoom",
   "desktopName": "lazyroom.desktop",
-  "license": "UNLICENSED"
+  "license": "MIT"
 }
