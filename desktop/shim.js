@@ -20,7 +20,8 @@ const tts = { speak: text => new Promise((ok, no) => { speechSynthesis.cancel();
 const downloads = { save: async f => un(native.save(f.filename, await f.data.arrayBuffer())) };
 const raw = { open: async (bytes, max) => un(native.raw(bytes, max)) };
 const cutout = { find: async rgba => un(native.cutout(rgba)) };
-window.claude = { use: async k => k === 'cutout' ? (await un(native.hasCutout()).catch(() => false)) ? cutout : null : ({ sample, tts: native.linux ? null : tts, downloads, raw })[k] || null };
+const upscale = { tile: async (rgba, w, h, k) => un(native.upscale(rgba, w, h, k)) };
+window.claude = { use: async k => k === 'upscale' ? (await un(native.hasUpscale()).catch(() => false)) ? upscale : null : k === 'cutout' ? (await un(native.hasCutout()).catch(() => false)) ? cutout : null : ({ sample, tts: native.linux ? null : tts, downloads, raw })[k] || null };
 addEventListener('DOMContentLoaded', () => {
   const $ = i => document.getElementById(i), d = $('aibox'); let timer = 0;
   const TEXT = { ready: 'Ready. It runs on this computer, so your photos stay here and it works without internet.', no_model: 'The assistant needs a one-time download of about 7 GB. After that it works without internet.' };

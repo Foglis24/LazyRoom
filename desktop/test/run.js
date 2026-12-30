@@ -7,6 +7,7 @@ const { _electron } = require('playwright-core'), { spawn } = require('child_pro
 const http = require('http'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const args = process.argv.slice(2), ROOT = path.join(__dirname, '..'), linux = process.platform === 'linux';
 
+const BIRD = path.join(__dirname, 'bird.jpg');
 const FAKE = ['a', 'b'].map(name => { const data = Buffer.alloc(3e6, name); return { name, data, size: data.length, sha: crypto.createHash('sha256').update(data).digest('hex') }; });
 function server() {
   const s = { mode: 'ok', last: null, ranges: [], spoil: false };
@@ -37,7 +38,7 @@ function dng(w = 1200, h = 800) {
 }
 
 async function part(name, exe) {
-  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-test-')), M = path.join(T, 'ai'), srv = await server(); fs.mkdirSync(M); if (name !== 'assistant') for (const f of FAKE) fs.writeFileSync(path.join(M, f.name), f.data); let bad = 0, a, p;
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-test-')), M = path.join(T, 'ai'), srv = await server(); fs.mkdirSync(M); if (name !== 'assistant') for (const f of FAKE) fs.writeFileSync(path.join(M, f.name), f.data); let bad = 0, first = true, a, p;
   const check = (what, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} [${name}] ${what}${ok ? '' : ' - got: ' + JSON.stringify(got)}`); };
   const is = (what, got, want) => check(what, JSON.stringify(got) === JSON.stringify(want), got);
   const launch = async (outline = false) => { // the outline model is large, so only the part that tests it loads it
@@ -47,7 +48,9 @@ async function part(name, exe) {
     is('uses the temporary data folder', path.resolve(await a.evaluate(({ app }) => app.getPath('userData'))).toLowerCase(), path.resolve(T).toLowerCase());
     p = await a.firstWindow(); p.setDefaultTimeout(8000);
     p.on('pageerror', e => check('no page error', false, e.message));
-    await p.waitForFunction(() => document.querySelector('#list .pick') && !/Opening|Loading/.test(note.textContent) && cv.width > 300);
+    await p.waitForFunction(() => document.querySelector('#list .pick'));
+    if (first) { first = false; is('starts empty, without an example photo', await p.evaluate(() => [document.body.hasAttribute('data-empty'), document.querySelectorAll('#list .pick').length]), [true, 1]); await p.setInputFiles('#file', BIRD); }
+    await p.waitForFunction(() => !/Opening|Loading/.test(note.textContent) && cv.width > 300);
   };
   const until = (f, arg) => p.waitForFunction(f, arg).then(() => true, () => false);
   const lastMsg = () => p.locator('#log > div').last().textContent();
@@ -61,9 +64,12 @@ async function part(name, exe) {
   const slide = (id, v) => p.evaluate(([id, v]) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
   const drag = async (...pts) => { const b = await p.locator('#cv').boundingBox(), at = ([x, y]) => [b.x + b.width * x, b.y + b.height * y]; await p.mouse.move(...at(pts[0])); await p.mouse.down(); for (const q of pts.slice(1)) await p.mouse.move(...at(q), { steps: 6 }); await p.mouse.up(); };
   const add = k => p.click(`[data-add="${k}"]`), masks = () => p.locator('#mlist li').count(), openMasks = () => p.click('[data-g="Masks"] summary');
-  const plain = async () => { await p.click('#reset'); await openMasks(); };
+  const plain = async () => { if (await p.locator('#reset').isEnabled()) await p.click('#reset'); await openMasks(); };
   const shot = async n => { if (args.includes('--shots')) await p.screenshot({ path: path.join(os.tmpdir(), 'pa-' + n + '.png') }); };
 
+  let kept = null; // size, brightness at one place, and how far it is from an earlier saved photo when both are made small
+  const size = async (f, x = .5, was) => { const r = await p.evaluate(async ([b64, x, old]) => { const i = new Image(); i.src = 'data:image/jpeg;base64,' + b64; await i.decode(); const c = document.createElement('canvas'), n = 64; c.width = c.height = n; const g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(i, 0, 0, n, n); const d = [...g.getImageData(0, 0, n, n).data]; let s = 0, m = 0; if (old) d.forEach((v, j) => { const q = Math.abs(v - old[j]); s += q; m = Math.max(m, q); });
+    const w = Math.round(i.width * .02); g.drawImage(i, i.width * x - w / 2, i.height * .5 - w / 2, w, w, 0, 0, 8, 8); const e = g.getImageData(0, 0, 8, 8).data; let l = 0; for (let j = 0; j < e.length; j += 4) l += e[j] + e[j + 1] + e[j + 2]; return { w: i.width, h: i.height, light: Math.round(l / 192), differs: s / d.length, worst: m, d }; }, [fs.readFileSync(f).toString('base64'), x, was && kept]); if (!was) kept = r.d; delete r.d; return r; };
   const PARTS = {
     async masks() {
       await launch(); await plain(); const L = [.15, .5], R = [.85, .5], l0 = await light(...L), r0 = await light(...R);
@@ -125,6 +131,23 @@ async function part(name, exe) {
       for (const u of ['..%2fmain.js', '..%5cmain.js', '%2e%2e%5c%2e%2e%5cmain.js']) is('cannot read outside the page folder: ' + u, await p.evaluate(u => fetch('app://editor/' + u).then(r => r.status), u), 404);
       if (process.argv.includes('--shots')) await p.screenshot({ path: path.join(os.tmpdir(), 'pa-shot.png') });
     },
+    async compare() {
+      await launch(); const L = [.15, .5], R = [.85, .5], l0 = await light(...L), r0 = await light(...R); is('no line at first', await p.locator('#split').isVisible(), false); await slide('exposure', -2); const l1 = await light(...L), r1 = await light(...R);
+      await p.click('#compare'); is('left is the original, right is the edit', [await light(...L), await light(...R)], [l0, r1]); await shot('compare');
+      const box = await p.locator('#cv').boundingBox(), y = box.y + box.height * .3, go = async (a, b) => { await p.mouse.move(box.x + box.width * a, y); await p.mouse.down(); await p.mouse.move(box.x + box.width * b, y, { steps: 5 }); await p.mouse.up(); };
+      await go(.5, .95); is('dragged to the right: the original', [await light(...L), await light(...R)], [l0, r0]); await go(.95, .05); is('dragged to the left: the edit', [await light(...L), await light(...R)], [l1, r1]);
+      await p.keyboard.press('End'); is('works with the keyboard', await light(...R), r0); await p.click('#before'); is('Before hides the line', await p.locator('#split').isVisible(), false); await p.click('#before'); await go(.99, .5);
+      await slide('exposure', -1); check('the edit changes live beside the original', await light(...L) === l0 && await light(...R) > r1 + 5, [l0, await light(...L), r1, await light(...R)]);
+      const f = path.join(T, 'c.jpg'); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, f); await menu('File', 'Save'); await until(() => note.textContent === 'Saved'); const s = await size(f, .15); await menu('View', 'Compare'); is('the menu turns it off', await p.locator('#split').isVisible(), false); check('the saved photo is all edit, without the line', Math.abs(s.light - await light(...L)) < 4, [s, await light(...L)]);
+    },
+    async upscale() {
+      await launch(); p.setDefaultTimeout(40000); const f = path.join(T, 'u.jpg'); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async (w, o) => { global.asked = o.defaultPath; return { canceled: false, filePath: f }; }; }, f);
+      const save = async () => { await p.evaluate(() => { note.textContent = ''; }); await p.click('#save'); return until(() => note.textContent === 'Saved'); };
+      await slide('cropSize', 30); await slide('exposure', -.5); is('off unless chosen', [await p.inputValue('#up'), await p.textContent('#save')], ['1', 'Save JPEG']); await save(); const n = await size(f);
+      for (const k of [2, 4]) { await p.evaluate(k => { const e = document.getElementById('up'); e.value = k; e.dispatchEvent(new Event('change')); }, k); is(k + 'x: the button says so', await p.textContent('#save'), 'Save ' + k + '× JPEG'); const t = Date.now(); check(k + 'x: saves', await save(), await p.textContent('#note')); console.log(`     [upscale] ${n.w} x ${n.h} to ${k}x took ${((Date.now() - t) / 1000).toFixed(1)} s`);
+        const u = await size(f, .5, n); is(k + 'x: the right size and name', [u.w, u.h, (await a.evaluate(() => global.asked)).endsWith('-edited-' + k + 'x.jpg')], [n.w * k, n.h * k, true]); check(k + 'x: the same picture, without gaps between the tiles', u.differs < 1.5 && u.worst < 25, u); }
+      await slide('cropSize', 100); await p.evaluate(() => { note.textContent = ''; }); fs.rmSync(f); await p.click('#save'); await until(() => /Enlarging/.test(note.textContent)); is('it can be stopped', await p.textContent('#save'), 'Stop'); await p.click('#save'); check('and then saves nothing', await until(() => /^Save/.test(save.textContent)) && !fs.existsSync(f), await p.textContent('#save')); await p.click('#save'); await until(() => /Enlarging/.test(note.textContent)); // closes in the middle of it
+    },
     async raw() {
       await launch(); const f = path.join(T, 'bird.dng'), j = path.join(T, 'broken.nef'); fs.writeFileSync(f, dng()); fs.writeFileSync(j, Buffer.alloc(50000, 7));
       const open = async x => { const n = await p.locator('#list .pick').count(); await p.setInputFiles('#file', x); return until(n => document.querySelectorAll('#list .pick').length > n && !/Developing|Opening/.test(note.textContent), n); };
@@ -135,8 +158,8 @@ async function part(name, exe) {
       const n = await p.locator('#list .pick').count(); await p.setInputFiles('#file', j); check('a broken RAW is refused politely', await until(() => /could not be opened/.test(note.textContent)), await p.textContent('#note')); is('and changes nothing', [await p.locator('#list .pick').count(), Math.abs(await light(...A) - now) < 3], [n, true]);
     },
     async restart() {
-      await launch(); is('starts with one chat', await p.locator('#list .pick').count(), 1);
-      await p.setInputFiles('#file', path.join(ROOT, '..', 'editor', 'sample.jpg')); check('own photo opens in a new chat', await until(() => document.querySelectorAll('#list .pick').length === 2 && !document.body.hasAttribute('data-empty')), await p.textContent('#note'));
+      await launch(); is('the first photo goes into the first chat', await p.locator('#list .pick').count(), 1);
+      await p.setInputFiles('#file', BIRD); check('own photo opens in a new chat', await until(() => document.querySelectorAll('#list .pick').length === 2 && !document.body.hasAttribute('data-empty')), await p.textContent('#note'));
       await say('warmer'); check('reply is shown', await answered('^Warmer now'), await lastMsg()); await p.waitForTimeout(500);
       await a.close(); await launch();
       is('after restart: both chats', await p.locator('#list .pick').count(), 2); is('after restart: the edit', await p.inputValue('#temp'), '35'); is('after restart: the photo', await p.evaluate(() => document.body.hasAttribute('data-empty')), false);
@@ -144,14 +167,15 @@ async function part(name, exe) {
       await menu('File', 'New chat'); check('New chat is empty', await until(() => document.body.hasAttribute('data-empty')), 'not empty');
     }
   };
+  const left = () => { try { return process.platform === 'win32' ? require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${path.basename(T)}*' }).Count`]).toString().trim() : String(fs.readdirSync('/proc').filter(d => { try { return /^\d+$/.test(d) && +d !== process.pid && fs.readFileSync('/proc/' + d + '/cmdline', 'utf8').includes(path.basename(T)); } catch { return false; } }).length); } catch (e) { return e.message; } };
   try { await PARTS[name](); } catch (e) { check('ran to the end', false, e.message); }
-  await a?.close().catch(() => {}); srv.close(); fs.rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  await a?.close().catch(() => {}); let n = left(); for (let i = 0; i < 5 && n !== '0'; i++) { await new Promise(ok => setTimeout(ok, 1000)); n = left(); } is('nothing keeps running after closing', n, '0'); srv.close(); fs.rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   process.exit(bad ? 1 : 0);
 }
 
 const i = args.indexOf('--part'), exe = args.find((x, n) => /[\\/]/.test(x) && n !== i + 1);
 if (i >= 0) part(args[i + 1], exe);
-else Promise.all(['assistant', 'files', 'restart', 'masks', 'outline', 'raw'].map(n => new Promise(done => {
+else Promise.all(['assistant', 'files', 'restart', 'masks', 'outline', 'raw', 'compare', 'upscale'].map(n => new Promise(done => {
   const c = spawn(process.execPath, [__filename, '--part', n, ...args], { stdio: 'inherit' }), t = setTimeout(() => { console.log(`FAIL [${n}] took longer than 90 seconds`); c.kill(); }, 90000);
   c.on('exit', code => { clearTimeout(t); done(code === 0); });
 }))).then(r => { const ok = r.every(Boolean); console.log(ok ? '\nALL PARTS PASSED' : '\nSOMETHING FAILED'); process.exit(ok ? 0 : 1); });

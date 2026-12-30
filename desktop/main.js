@@ -106,30 +106,38 @@ handle('ai:status', status);
 handle('ai:download', () => { download(); });
 
 /* ---- finding the outline of the subject, in a helper process of its own ---- */
-const CUTTER = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'models', 'birefnet-lite-fp16.onnx');
-let helper = null, jobs = new Map(), jobId = 0, rest = 0, careful = false, quitting = false;
-app.on('before-quit', () => { quitting = true; });
-const stopHelper = () => { helper?.kill(); helper = null; };
-function startHelper() {
-  const h = helper = utilityProcess.fork(path.join(__dirname, 'cutout.js'), [CUTTER, careful ? 'cpu' : ''], { serviceName: 'LazyRoom outline', stdio: 'ignore' });
-  h.on('message', m => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); m.error ? j.no(Error(m.error)) : j.ok(m.mask); if (!jobs.size) rest = setTimeout(stopHelper, 90000); }); // gives the graphics memory back when it is not needed
-  h.on('exit', () => {
-    if (helper !== h) return; helper = null; if (!jobs.size || quitting) return;
-    if (!careful) { careful = true; startHelper(); for (const [id, j] of jobs) helper.postMessage({ id, rgba: j.rgba }); return; } // a graphics driver can take the whole process down: once more, on the processor
-    for (const j of jobs.values()) j.no(Error('helper stopped')); jobs.clear();
-  });
+const modelAt = f => path.join(app.isPackaged ? process.resourcesPath : __dirname, 'models', f), CUTTER = modelAt('birefnet-lite-fp16.onnx'), UPSCALER = modelAt('realesr-general-wdn-x4v3.onnx');
+let quitting = false; app.on('before-quit', () => { quitting = true; });
+// Every helper is ended by force when the program closes: one that is busy on the graphics card can otherwise stay behind, use memory and block an update.
+const helpers = new Set(), helperProcess = (script, args, serviceName) => { const h = utilityProcess.fork(path.join(__dirname, script), args, { serviceName, stdio: 'ignore' }); h.once('spawn', () => { if (h.pid) helpers.add(h.pid); const { pid } = h; h.once('exit', () => helpers.delete(pid)); }); return h; };
+app.on('will-quit', () => { for (const pid of helpers) try { process.kill(pid, 'SIGKILL'); } catch {} });
+function helperFor(script, model, title) { // gives a function that sends one job to the helper and promises its answer
+  let helper = null, jobs = new Map(), jobId = 0, rest = 0, careful = false;
+  const stopHelper = () => { helper?.kill(); helper = null; };
+  function startHelper() {
+    const h = helper = helperProcess(script, [model, careful ? 'cpu' : ''], title);
+    h.on('message', m => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); m.error ? j.no(Error(m.error)) : j.ok(m.out); if (!jobs.size) rest = setTimeout(stopHelper, 90000); }); // gives the graphics memory back when it is not needed
+    h.on('exit', () => {
+      if (helper !== h) return; helper = null; if (!jobs.size || quitting) return;
+      if (!careful) { careful = true; startHelper(); for (const [id, j] of jobs) helper.postMessage({ id, ...j.job }); return; } // a graphics driver can take the whole process down: once more, on the processor
+      for (const j of jobs.values()) j.no(Error('helper stopped')); jobs.clear();
+    });
+  }
+  return job => {
+    clearTimeout(rest); if (!helper) startHelper();
+    return new Promise((ok, no) => { const id = ++jobId; jobs.set(id, { ok, no, job }); helper.postMessage({ id, ...job }); });
+  };
 }
-function outline(rgba) {
-  clearTimeout(rest); if (!helper) startHelper();
-  return new Promise((ok, no) => { const id = ++jobId; jobs.set(id, { ok, no, rgba }); helper.postMessage({ id, rgba }); });
-}
+const outline = helperFor('cutout.js', CUTTER, 'LazyRoom outline'), upscale = helperFor('upscale.js', UPSCALER, 'LazyRoom upscaling');
 handle('cutout:has', () => !process.env.PA_NO_CUTOUT && existsSync(CUTTER));
-handle('cutout:find', async rgba => { if (!(rgba?.length === 1024 * 1024 * 4)) throw fail('failed'); return outline(Uint8Array.from(rgba)); });
+handle('cutout:find', async rgba => { if (!(rgba?.length === 1024 * 1024 * 4)) throw fail('failed'); return outline({ rgba: Uint8Array.from(rgba) }); });
+handle('upscale:has', () => existsSync(UPSCALER));
+handle('upscale:tile', async (rgba, w, h, k) => { if (!(w > 0 && w <= 320 && h > 0 && h <= 320 && (k === 2 || k === 4) && rgba?.length === w * h * 4)) throw fail('failed'); return upscale({ rgba: Uint8Array.from(rgba), w, h, k }); });
 
 /* ---- opening RAW photos, each in a helper process that ends afterwards ---- */
 handle('raw:open', (bytes, max) => new Promise((ok, no) => {
   if (!(bytes?.byteLength > 1000 && bytes.byteLength < 4e8)) return no(fail('failed'));
-  const h = utilityProcess.fork(path.join(__dirname, 'raw.js'), [], { serviceName: 'LazyRoom RAW', stdio: 'ignore' }), t = setTimeout(() => h.kill(), 120000);
+  const h = helperProcess('raw.js', [], 'LazyRoom RAW'), t = setTimeout(() => h.kill(), 120000);
   h.on('message', m => { clearTimeout(t); m.error ? no(Error(m.error)) : ok(m); h.kill(); }); h.on('exit', () => { clearTimeout(t); no(Error('RAW helper stopped')); });
   h.postMessage({ bytes: new Uint8Array(bytes), max: Math.min(4096, Number(max) || 4096) });
 }));
@@ -219,7 +227,7 @@ function menus() {
     { label: 'Edit', submenu: [
       { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => undo('undo') }, { label: 'Redo', accelerator: mac ? 'Shift+Cmd+Z' : 'Ctrl+Y', click: () => undo('redo') }, line,
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
-    { label: 'View', submenu: [{ label: 'Show original', accelerator: 'CmdOrCtrl+B', click: press('before') }, { label: 'Chats', click: press('chats') }, line, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, line, { role: 'togglefullscreen' }] },
+    { label: 'View', submenu: [{ label: 'Show original', accelerator: 'CmdOrCtrl+B', click: press('before') }, { label: 'Compare before and after', accelerator: 'CmdOrCtrl+Shift+B', click: press('compare') }, { label: 'Chats', click: press('chats') }, line, { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, line, { role: 'togglefullscreen' }] },
     { role: 'windowMenu' }]));
 }
 function open() {

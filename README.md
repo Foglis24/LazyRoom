@@ -2,7 +2,7 @@
 
 A photo editor for Windows and Linux that you talk to. Say what you want, such as "make the heron stand out" or "a little warmer", and it moves the editing sliders for you. The AI runs on your own PC, so your photos stay there.
 
-![LazyRoom with a heron photo, the sliders on the left and the chat on the right](docs/lazyroom.png)
+![LazyRoom comparing a heron photo before and after, the sliders on the left and the chat on the right](docs/lazyroom.png)
 
 ## What it does
 
@@ -10,6 +10,8 @@ A photo editor for Windows and Linux that you talk to. Say what you want, such a
 - **Leaves you in control.** Every change is a normal slider you can move, undo or reset.
 - **Covers the basics.** Light, colour, crop, sharpening, dehaze, noise reduction, vignette, a histogram and a mixer for single colours.
 - **Finds the exact outline of the subject.** The background can go darker, calmer or blurrier without touching the bird.
+- **Compares before and after.** Press **Compare** and drag the line across the photo: the original is on the left, your edit on the right.
+- **Enlarges with AI, if you want.** Under **AI upscaling**, choose 2× or 4×, then save. Good for small photos and tight crops. It is off by default.
 - **Has masks.** Subject, background, brush, linear and radial gradients, bright areas and dark areas, up to eight at once, each with its own sliders. The assistant uses them too: try "darken the sky".
 - **Opens camera RAW files.** Canon, Nikon, Sony, Fujifilm, OM System and Olympus, Panasonic, Pentax, Leica and Samsung have been tried. The photo starts with the look of the camera's own preview, and **Highlights** can bring back detail in feathers or snow that looks pure white.
 - **Zooms.** Turn the mouse wheel over the photo. Hold Space and drag to move around.
@@ -39,10 +41,10 @@ The installer is not signed, so Windows may show "Windows protected your PC". Ch
 
 ## Install on Arch Linux
 
-1. Download `LazyRoom-1.4.0-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
+1. Download `LazyRoom-1.5.0-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
 2. Open a terminal and run:
    ```
-   sudo pacman -U ~/Downloads/LazyRoom-1.4.0-x86_64.pkg.tar.xz
+   sudo pacman -U ~/Downloads/LazyRoom-1.5.0-x86_64.pkg.tar.xz
    ```
 3. Open **LazyRoom** from the application menu, click **Assistant**, then **Download**.
 
@@ -76,7 +78,8 @@ Installing a newer version keeps everything. Uninstalling on Windows removes the
 - When you ask for "the sky", the assistant uses a soft gradient from the top. It does not find the real edge of the sky.
 - It opens JPEG, PNG, WebP, AVIF, BMP, GIF (as a still picture) and most camera RAW files, but not HEIC or TIFF. Very new cameras may not work yet. A RAW photo takes about 3 to 6 seconds to open.
 - Edits are saved as JPEG only.
-- Photos are edited and saved at up to 4096 pixels on the long side.
+- Photos are edited and saved at up to 4096 pixels on the long side, or larger with AI upscaling.
+- AI upscaling makes a photo sharper by guessing fine detail. It cannot bring back what the camera did not catch, and noise can get sharper too.
 
 ## Privacy
 
@@ -90,20 +93,21 @@ You need [Node.js](https://nodejs.org) 22.12 or newer.
 cd desktop
 npm install
 npm start           # run the app
-npm test            # automated test with a pretend AI engine; uses the real outline model
+npm test            # automated test with a pretend AI engine; uses the real outline and upscaling models
 npm run installer   # on Windows: build the installer into desktop/dist
 npm run package:linux   # on Arch or CachyOS: build the package into desktop/dist
 ```
 
-The first of these also downloads the outline model (115 MB) and the AI engine (30 MB), and checks them.
+The first of these also downloads the outline model (115 MB), the upscaling model (5 MB) and the AI engine (30 MB), and checks them.
 
 | Path | What it is |
 | --- | --- |
 | `editor/index.html` | The editor page: interface, sliders and the WebGL2 photo engine |
 | `desktop/main.js` | Window, menus, saving, the AI model download and the AI engine |
 | `desktop/cutout.js` | Finds the outline of the subject, in a process of its own |
+| `desktop/upscale.js` | Enlarges photos, in a process of its own |
 | `desktop/raw.js` | Opens RAW photos, in a process of its own |
-| `desktop/get-files.js` | Downloads the outline model and the AI engine |
+| `desktop/get-files.js` | Downloads the outline and upscaling models and the AI engine |
 | `desktop/installer.nsh` | Removes the AI model when LazyRoom is uninstalled |
 | `desktop/preload.js` | The only bridge between the page and `main.js` |
 | `desktop/shim.js` | Connects the editor page to the desktop app |
@@ -116,6 +120,7 @@ The model is Qwen 3.5 9B, set by `FILES` in `desktop/main.js`. The page runs wit
 
 - AI model: [Qwen 3.5 9B](https://huggingface.co/Qwen/Qwen3.5-9B) (Apache 2.0), in the [GGUF version by Unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF), run by [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
 - Outline model: [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (MIT), in the [ONNX version](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX), run by [ONNX Runtime](https://onnxruntime.ai) (MIT)
+- Upscaling model: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) general v3 (BSD 3-Clause, text in `desktop/licenses`), in an [ONNX version](https://huggingface.co/thisismert/real-esrgan-onnx)
 - RAW photos: [LibRaw](https://www.libraw.org) (LGPL 2.1, text in `desktop/licenses`), through [libraw-wasm](https://github.com/ybouane/LibRaw-Wasm) (ISC)
 - Built with [Electron](https://www.electronjs.org), set in [IBM Plex Sans](https://github.com/IBM/plex)
 - Interface redesigned with [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0

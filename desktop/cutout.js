@@ -17,4 +17,4 @@ async function run(rgba) {
   const m = new Uint8Array(N); for (let i = 0; i < N; i++) m[i] = 255 / (1 + Math.exp(-y[i])); return m;
 }
 let queue = Promise.resolve();
-process.parentPort.on('message', ({ data }) => { queue = queue.then(() => run(data.rgba)).then(mask => process.parentPort.postMessage({ id: data.id, mask }), e => process.parentPort.postMessage({ id: data.id, error: e.message })); });
+process.parentPort.on('message', ({ data }) => { queue = queue.then(() => run(data.rgba)).then(mask => process.parentPort.postMessage({ id: data.id, out: mask }), e => process.parentPort.postMessage({ id: data.id, error: e.message })); });

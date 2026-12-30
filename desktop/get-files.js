@@ -1,10 +1,15 @@
-// Downloads what is too big for git, once: the outline model and the AI engine. Fixed versions, checked.
+// Downloads what is too big for git, once: the outline and upscaling models and the AI engine. Fixed versions, checked.
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), { execFileSync } = require('child_process');
 const get = async (url, sha) => { const r = await fetch(url); if (!r.ok) throw Error('Download failed: ' + r.status + ' ' + url); const b = Buffer.from(await r.arrayBuffer()); if (crypto.createHash('sha256').update(b).digest('hex') !== sha) throw Error('Not the expected file: ' + url); return b; };
 async function outline() {
   const file = path.join(__dirname, 'models', 'birefnet-lite-fp16.onnx'); if (fs.existsSync(file)) return;
   console.log('Downloading the outline model (115 MB)...');
   const b = await get('https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model_fp16.onnx', 'd39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402');
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, b);
+}
+async function upscaler() {
+  const file = path.join(__dirname, 'models', 'realesr-general-wdn-x4v3.onnx'); if (fs.existsSync(file)) return;
+  const b = await get('https://huggingface.co/thisismert/real-esrgan-onnx/resolve/238b42ef61dcf2cd2c8b3632208ae29b847f194d/onnx/realesr-general-wdn-x4v3.onnx', '1a94b28646b806071cf2d8d2d28d71e7f4b0cfc375536aa00c6c70856f115ece');
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, b);
 }
 async function engine() {
@@ -25,4 +30,4 @@ async function engine() {
   fs.writeFileSync(path.join(dir, 'LICENSE-llama.cpp'), Buffer.from(await (await fetch(`https://raw.githubusercontent.com/ggml-org/llama.cpp/${VER}/LICENSE`)).arrayBuffer()));
   fs.rmSync(tmp, { recursive: true, force: true }); fs.writeFileSync(mark, VER + process.platform);
 }
-Promise.all([outline(), engine()]).catch(e => { console.error(e.message); process.exit(1); });
+Promise.all([outline(), upscaler(), engine()]).catch(e => { console.error(e.message); process.exit(1); });
