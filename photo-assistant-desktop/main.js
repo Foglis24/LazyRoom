@@ -1,5 +1,5 @@
 // The native side: window, menus, saving files, the Claude key and the calls to Claude.
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, net, safeStorage, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, nativeTheme, net, safeStorage, shell } = require('electron');
 const fs = require('fs/promises'), path = require('path'), { pathToFileURL } = require('url');
 const Anthropic = require('@anthropic-ai/sdk').default;
 
@@ -102,7 +102,7 @@ function menus() {
     { role: 'windowMenu' }]));
 }
 function open() {
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 640, backgroundColor: '#0b1c22', show: false, title: 'Photo Editing Assistant', icon: path.join(__dirname, 'icon.png'),
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 640, backgroundColor: '#0f0f10', show: false, title: 'Photo Editing Assistant', icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => { win = null; });
@@ -119,6 +119,7 @@ app.whenReady().then(() => {
     h.set('Content-Security-Policy', CSP);
     return new Response(r.body, { status: r.status, headers: h });
   });
+  nativeTheme.themeSource = 'dark'; // dark title bar and menus, to match the window
   menus(); open();
   app.on('activate', () => { if (!win) open(); });
 });

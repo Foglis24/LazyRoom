@@ -60,9 +60,9 @@ async function part(name, exe) {
       srv.mode = 'credit'; await say('x'); check('out of credit is explained', await answered('out of credit'), await lastMsg());
     },
     async files() {
-      await launch(); is('font is loaded', await p.evaluate(() => document.fonts.load('16px Fredoka').then(f => f.length > 0)), true);
+      await launch(); is('font is loaded', await p.evaluate(() => document.fonts.load('16px "IBM Plex Sans"').then(f => f.length > 0)), true);
       const f = path.join(T, 'out.jpg'); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, f);
-      await menu('File', 'Save'); check('Save says Saved', await until(() => note.textContent === 'Saved.'), await p.textContent('#note'));
+      await menu('File', 'Save'); check('Save says Saved', await until(() => note.textContent === 'Saved'), await p.textContent('#note'));
       const j = fs.existsSync(f) ? fs.readFileSync(f) : Buffer.alloc(0); check('a real JPEG was written', j.length > 50000 && j.subarray(0, 3).toString('hex') === 'ffd8ff', j.length);
       is('window security', await a.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences(); return [w.contextIsolation, w.sandbox, w.nodeIntegration]; }), [true, true, false]);
       is('no Node in the page', await p.evaluate(() => [typeof require, typeof process]), ['undefined', 'undefined']);
