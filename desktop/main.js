@@ -4,6 +4,7 @@ const fs = require('fs/promises'), { existsSync, cpSync, createWriteStream, crea
 
 const PAGE = path.join(__dirname, 'page');
 const TEST = process.env.PA_AI_TEST ? JSON.parse(process.env.PA_AI_TEST) : {}; // {port, files, dir} for the automated test
+const LITE = !!(TEST.lite ?? require('./package.json').lite); // LazyRoom Lite, for a computer with 4 GB of memory: understands requests by their words (lite.js) instead of with an AI model
 const CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 let win;
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -35,6 +36,7 @@ async function modelFiles() { // the two paths, or null when something is missin
 const wait = ms => new Promise(ok => setTimeout(ok, ms));
 let pull = null;
 async function status() {
+  if (LITE) return { state: 'ready' };
   if (pull && !pull.error) return { state: 'downloading', percent: pull.percent };
   if (await modelFiles()) return { state: 'ready' };
   return { state: 'no_model', failed: pull?.error };
@@ -50,7 +52,7 @@ async function fetchPart(f, part, seen) { // continues where an earlier try stop
   } finally { clearTimeout(timer); }
 }
 async function download() {
-  if (pull && !pull.error) return;
+  if (LITE || pull && !pull.error) return;
   const job = pull = { percent: 0 }, total = FILES.reduce((a, f) => a + f.size, 0); let before = 0;
   try {
     await fs.mkdir(MODELS, { recursive: true });
@@ -94,7 +96,7 @@ const start = () => starting ??= (async () => {
   try { await launch(files, []); } catch { await launch(files, ['--device', 'none']); } // without a usable graphics card it runs on the processor, slowly
 })().finally(() => { starting = null; });
 app.on('will-quit', () => child?.kill());
-const warm = async () => { try { if ((await status()).state === 'ready') await start(); } catch {} }; // loads the model early, so the first answer is quicker
+const warm = async () => { if (!LITE) try { if ((await status()).state === 'ready') await start(); } catch {} }; // loads the model early, so the first answer is quicker
 const codeOf = e => e.name === 'AbortError' ? 'cancelled' : e.name === 'TimeoutError' ? 'slow' : e instanceof TypeError ? 'offline' : 'failed';
 const handle = (name, fn) => ipcMain.handle(name, async (e, ...a) => {
   if (!e.senderFrame || !e.senderFrame.url.startsWith('app://editor/')) return { error: 'failed' };
@@ -106,17 +108,18 @@ handle('ai:status', status);
 handle('ai:download', () => { download(); });
 
 /* ---- finding the outline of the subject, in a helper process of its own ---- */
-const modelAt = f => path.join(app.isPackaged ? process.resourcesPath : __dirname, 'models', f), CUTTER = modelAt('birefnet-lite-fp16.onnx'), UPSCALER = modelAt('realesr-general-wdn-x4v3.onnx');
+const modelAt = f => path.join(app.isPackaged ? process.resourcesPath : __dirname, 'models', f), CUTTER = modelAt(LITE ? 'isnet-general-use-fp16.onnx' : 'birefnet-lite-fp16.onnx'), UPSCALER = modelAt('realesr-general-wdn-x4v3.onnx');
 let quitting = false; app.on('before-quit', () => { quitting = true; });
 // Every helper is ended by force when the program closes: one that is busy on the graphics card can otherwise stay behind, use memory and block an update.
 const helpers = new Set(), helperProcess = (script, args, serviceName) => { const h = utilityProcess.fork(path.join(__dirname, script), args, { serviceName, stdio: 'ignore' }); h.once('spawn', () => { if (h.pid) helpers.add(h.pid); const { pid } = h; h.once('exit', () => helpers.delete(pid)); }); return h; };
 app.on('will-quit', () => { for (const pid of helpers) try { process.kill(pid, 'SIGKILL'); } catch {} });
+const resting = new Set(), roomFor = () => { if (LITE) for (const f of resting) f(); }; // Lite: one helper at a time, to save memory
 function helperFor(script, model, title) { // gives a function that sends one job to the helper and promises its answer
-  let helper = null, jobs = new Map(), jobId = 0, rest = 0, careful = false;
-  const stopHelper = () => { helper?.kill(); helper = null; };
+  let helper = null, jobs = new Map(), jobId = 0, rest = 0, careful = LITE;
+  const stopHelper = () => { helper?.kill(); helper = null; }; resting.add(() => { if (!jobs.size) stopHelper(); });
   function startHelper() {
     const h = helper = helperProcess(script, [model, careful ? 'cpu' : ''], title);
-    h.on('message', m => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); m.error ? j.no(Error(m.error)) : j.ok(m.out); if (!jobs.size) rest = setTimeout(stopHelper, 90000); }); // gives the graphics memory back when it is not needed
+    h.on('message', m => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); m.error ? j.no(Error(m.error)) : j.ok(m.out); if (!jobs.size) rest = setTimeout(stopHelper, LITE ? 8000 : 90000); }); // gives the graphics memory back when it is not needed
     h.on('exit', () => {
       if (helper !== h) return; helper = null; if (!jobs.size || quitting) return;
       if (!careful) { careful = true; startHelper(); for (const [id, j] of jobs) helper.postMessage({ id, ...j.job }); return; } // a graphics driver can take the whole process down: once more, on the processor
@@ -124,7 +127,7 @@ function helperFor(script, model, title) { // gives a function that sends one jo
     });
   }
   return job => {
-    clearTimeout(rest); if (!helper) startHelper();
+    clearTimeout(rest); if (!helper) { roomFor(); startHelper(); }
     return new Promise((ok, no) => { const id = ++jobId; jobs.set(id, { ok, no, job }); helper.postMessage({ id, ...job }); });
   };
 }
@@ -137,7 +140,7 @@ handle('upscale:tile', async (rgba, w, h, k) => { if (!(w > 0 && w <= 320 && h >
 /* ---- opening RAW photos, each in a helper process that ends afterwards ---- */
 handle('raw:open', (bytes, max) => new Promise((ok, no) => {
   if (!(bytes?.byteLength > 1000 && bytes.byteLength < 4e8)) return no(fail('failed'));
-  const h = helperProcess('raw.js', [], 'LazyRoom RAW'), t = setTimeout(() => h.kill(), 120000);
+  roomFor(); const h = helperProcess('raw.js', [], 'LazyRoom RAW'), t = setTimeout(() => h.kill(), 120000);
   h.on('message', m => { clearTimeout(t); m.error ? no(Error(m.error)) : ok(m); h.kill(); }); h.on('exit', () => { clearTimeout(t); no(Error('RAW helper stopped')); });
   h.postMessage({ bytes: new Uint8Array(bytes), max: Math.min(4096, Number(max) || 4096) });
 }));
@@ -175,7 +178,8 @@ function place(out) { // turns the subject box into the soft oval, whenever an e
   const [l, t, r, d] = v; if (!(r - l > 2 && d - t > 2 && l >= 0 && t >= 0 && r <= 100 && d <= 100)) return ch;
   return { ...ch, areaX: Math.round((l + r) / 2), areaY: Math.round((t + d) / 2), areaW: Math.round((r - l) * 1.15), areaH: Math.round((d - t) * 1.1), areaAngle: 0 };
 }
-handle('ask', async ({ id, rules, turns, images, settings }) => {
+handle('ask', async ({ id, rules, turns, images, settings, words }) => {
+  if (LITE) { const { understand, decide } = require('./lite.js'); return decide(understand(String(words.text)), words); }
   const ctl = new AbortController(); running.set(id, ctl); // first of all, so that even a very quick Stop is noticed
   try {
   if ((await status()).state !== 'ready') throw fail('not_ready');
@@ -231,8 +235,8 @@ function menus() {
     { role: 'windowMenu' }]));
 }
 function open() {
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 640, backgroundColor: '#0f0f10', show: false, title: 'LazyRoom', icon: path.join(__dirname, 'icon.png'),
-    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 640, backgroundColor: '#0f0f10', show: false, title: LITE ? 'LazyRoom Lite' : 'LazyRoom', icon: path.join(__dirname, 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false, additionalArguments: LITE ? ['--lazyroom-lite'] : [] } });
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => { win = null; });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));

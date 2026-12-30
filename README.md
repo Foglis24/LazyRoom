@@ -54,6 +54,30 @@ To remove it: `sudo pacman -R lazyroom`. The AI model stays in `~/.local/share/l
 
 It was tested on CachyOS running inside Windows, not yet on a PC that runs CachyOS itself.
 
+## LazyRoom Lite, for a laptop with 4 GB of memory
+
+Lite is the same editor for CachyOS and other Arch-based Linux, made for computers with little memory and no strong graphics card. It installs next to the normal version, with its own chats.
+
+1. Download `LazyRoom-Lite-1.5.1-x86_64.pkg.tar.xz` from the [LazyRoom Lite release](../../releases/tag/v1.5.1-lite).
+2. Open a terminal and run:
+   ```
+   sudo pacman -U ~/Downloads/LazyRoom-Lite-1.5.1-x86_64.pkg.tar.xz
+   ```
+3. Open **LazyRoom Lite** from the application menu. There is no AI model to download.
+
+| | LazyRoom | LazyRoom Lite |
+| --- | --- | --- |
+| Understands requests | With an AI model that looks at your photo | By their words, in English and Greek. It does not look at the content of the photo |
+| Download after installing | About 7 GB | Nothing |
+| Disk space | About 8 GB | About 410 MB |
+| Largest side while editing | 4096 pixels | 2560 pixels |
+| Outline of the subject | Finer | Lighter model, a little less exact at thin parts |
+| Sliders, masks, RAW, compare, AI upscaling | Yes | Yes, with a lower size limit for upscaling |
+
+Lite is best at short, direct requests, such as "darken the sky", "a bit less" or "λίγο πιο ζεστό". About 4 out of 5 requests it had never seen before were understood. Most others get "I did not understand that", and nothing changes.
+
+In a test limited to 1.5 GB of memory and two processor cores, it opened a 36-megapixel RAW photo, found the outline and enlarged a crop, using at most about 1.3 GB. That was CachyOS inside Windows on a faster PC, so a real laptop will take longer. To remove it: `sudo pacman -R lazyroom-lite`.
+
 ## Good to know
 
 If you already have `qwen3.5:9b` in Ollama, LazyRoom uses those files and there is nothing to download. Ollama itself does not need to run.
@@ -96,9 +120,10 @@ npm start           # run the app
 npm test            # automated test with a pretend AI engine; uses the real outline and upscaling models
 npm run installer   # on Windows: build the installer into desktop/dist
 npm run package:linux   # on Arch or CachyOS: build the package into desktop/dist
+npm run package:lite    # the same for LazyRoom Lite; test it with: npm test -- --lite
 ```
 
-The first of these also downloads the outline model (115 MB), the upscaling model (5 MB) and the AI engine (30 MB), and checks them.
+The first of these also downloads the outline models (115 MB, and 88 MB for Lite), the upscaling model (5 MB) and the AI engine (30 MB), and checks them.
 
 | Path | What it is |
 | --- | --- |
@@ -107,6 +132,8 @@ The first of these also downloads the outline model (115 MB), the upscaling mode
 | `desktop/cutout.js` | Finds the outline of the subject, in a process of its own |
 | `desktop/upscale.js` | Enlarges photos, in a process of its own |
 | `desktop/raw.js` | Opens RAW photos, in a process of its own |
+| `desktop/lite.js` | How LazyRoom Lite understands requests, without an AI model |
+| `desktop/lite.config.js` | How the LazyRoom Lite package differs |
 | `desktop/get-files.js` | Downloads the outline and upscaling models and the AI engine |
 | `desktop/installer.nsh` | Removes the AI model when LazyRoom is uninstalled |
 | `desktop/preload.js` | The only bridge between the page and `main.js` |
@@ -120,6 +147,7 @@ The model is Qwen 3.5 9B, set by `FILES` in `desktop/main.js`. The page runs wit
 
 - AI model: [Qwen 3.5 9B](https://huggingface.co/Qwen/Qwen3.5-9B) (Apache 2.0), in the [GGUF version by Unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF), run by [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
 - Outline model: [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (MIT), in the [ONNX version](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX), run by [ONNX Runtime](https://onnxruntime.ai) (MIT)
+- Outline model in Lite: [IS-Net](https://github.com/xuebinqin/DIS) (Apache 2.0), in an [ONNX version](https://huggingface.co/Ko033/isnet-general-use-onnx)
 - Upscaling model: [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN) general v3 (BSD 3-Clause, text in `desktop/licenses`), in an [ONNX version](https://huggingface.co/thisismert/real-esrgan-onnx)
 - RAW photos: [LibRaw](https://www.libraw.org) (LGPL 2.1, text in `desktop/licenses`), through [libraw-wasm](https://github.com/ybouane/LibRaw-Wasm) (ISC)
 - Built with [Electron](https://www.electronjs.org), set in [IBM Plex Sans](https://github.com/IBM/plex)

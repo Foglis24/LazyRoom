@@ -7,6 +7,12 @@ async function outline() {
   const b = await get('https://huggingface.co/onnx-community/BiRefNet_lite-ONNX/resolve/de15b22ba131738a16dff04aab8bdf8dc32e3ac1/onnx/model_fp16.onnx', 'd39b897ceb16ae654c1731f3dba0cf9b368d9cae74b5a57459b455cc8bfec402');
   fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, b);
 }
+async function light() { // the outline model of LazyRoom Lite
+  const file = path.join(__dirname, 'models', 'isnet-general-use-fp16.onnx'); if (fs.existsSync(file)) return;
+  console.log('Downloading the outline model for LazyRoom Lite (88 MB)...');
+  const b = await get('https://huggingface.co/Ko033/isnet-general-use-onnx/resolve/5349b617911fd60c619b52f32e2b593517b78df3/onnx/model_fp16.onnx', '0857167263ad816d67c26852b99c2861e46a86c9a889527061a5eb2a6f90d32c');
+  fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, b);
+}
 async function upscaler() {
   const file = path.join(__dirname, 'models', 'realesr-general-wdn-x4v3.onnx'); if (fs.existsSync(file)) return;
   const b = await get('https://huggingface.co/thisismert/real-esrgan-onnx/resolve/238b42ef61dcf2cd2c8b3632208ae29b847f194d/onnx/realesr-general-wdn-x4v3.onnx', '1a94b28646b806071cf2d8d2d28d71e7f4b0cfc375536aa00c6c70856f115ece');
@@ -30,4 +36,4 @@ async function engine() {
   fs.writeFileSync(path.join(dir, 'LICENSE-llama.cpp'), Buffer.from(await (await fetch(`https://raw.githubusercontent.com/ggml-org/llama.cpp/${VER}/LICENSE`)).arrayBuffer()));
   fs.rmSync(tmp, { recursive: true, force: true }); fs.writeFileSync(mark, VER + process.platform);
 }
-Promise.all([outline(), upscaler(), engine()]).catch(e => { console.error(e.message); process.exit(1); });
+Promise.all([outline(), light(), upscaler(), engine()]).catch(e => { console.error(e.message); process.exit(1); });

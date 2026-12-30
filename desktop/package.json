@@ -9,7 +9,8 @@
     "start": "node get-files.js && node build-page.js && electron .",
     "installer": "node get-files.js && node build-page.js && electron-builder --win nsis --x64 --publish never",
     "files": "node get-files.js",
-    "package:linux": "node get-files.js && node build-page.js && electron-builder --linux pacman --x64 --publish never"
+    "package:linux": "node get-files.js && node build-page.js && electron-builder --linux pacman --x64 --publish never",
+    "package:lite": "node get-files.js && node build-page.js && electron-builder --linux pacman --x64 --publish never --config lite.config.js"
   },
   "author": "LazyRoom",
   "devDependencies": {
@@ -31,6 +32,7 @@
       "cutout.js",
       "raw.js",
       "upscale.js",
+      "lite.js",
       "licenses/**/*",
       "icon.png",
       "page/**/*",
@@ -70,7 +72,11 @@
     "extraResources": [
       {
         "from": "models",
-        "to": "models"
+        "to": "models",
+        "filter": [
+          "birefnet*",
+          "realesr*"
+        ]
       },
       {
         "from": "engine",

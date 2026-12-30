@@ -134,7 +134,7 @@ nav{display:none}
 <button type="button" id="mic" hidden>Speak</button><button type="button" id="say" aria-pressed="false" hidden>Read aloud</button><button id="send" class="main" style="grid-column:3">Send</button></form></section>
 <script>
 {
-const $=i=>document.getElementById(i);
+const $=i=>document.getElementById(i),BIG=window.claude?.small?2560:4096; // the longest side of a photo while editing
 /* ---------- 1. The sliders: [key, label, min, max, step] ---------- */
 const P=(k,l,a=-100,b=100,st=1)=>[k,l,a,b,st];
 const COL=['Red','Orange','Yellow','Green','Blue','Purple'];
@@ -255,13 +255,13 @@ async function toneOf(rgb,thumb){const n=rgb.length/3,step=Math.max(1,Math.floor
  let mul=[0,1,2].map(j=>{let t=0,m=0;for(let i=j;i<rgb.length;i+=step*3){t+=Math.min(1,f((rgb[i]/65535)**(1/2.2)));m++}return Math.min(1.25,Math.max(.8,mean[j]/Math.max(.02,t/m)))});if(mul.every(v=>Math.abs(v-1)<.1))mul=[1,1,1]; // the camera chose a clearly different white
  return mul.map(g=>v=>f(v)*g)}
 let developed=[];async function develop(blob){const old=developed.find(d=>d.blob===blob);if(old)return old;const raw=await use('raw');if(!raw)throw Error('no raw');note('Developing the RAW photo…');
- const{w,h,cut,rgb,thumb}=await raw.open(await blob.arrayBuffer(),Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE))),tone=await toneOf(rgb,thumb),f=tone.map(()=>new Uint16Array(65536)),b=tone.map(()=>new Uint8Array(65536));for(let i=0;i<65536;i++)for(let j=0;j<3;j++){const v=tone[j]((i/65535)**(1/2.2));f[j][i]=half(v);b[j][i]=Math.round(255*Math.min(1,Math.max(0,v)))}
+ const{w,h,cut,rgb,thumb}=await raw.open(await blob.arrayBuffer(),Math.min(BIG,gl.getParameter(gl.MAX_TEXTURE_SIZE))),tone=await toneOf(rgb,thumb),f=tone.map(()=>new Uint16Array(65536)),b=tone.map(()=>new Uint8Array(65536));for(let i=0;i<65536;i++)for(let j=0;j<3;j++){const v=tone[j]((i/65535)**(1/2.2));f[j][i]=half(v);b[j][i]=Math.round(255*Math.min(1,Math.max(0,v)))}
  const n=w*h,hdr=new Uint16Array(n*4),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d'),d=x.createImageData(w,h);for(let i=0,p=0,q=0;i<n;i++,q+=4){for(let j=0;j<3;j++){const v=rgb[p++];hdr[q+j]=f[j][v];d.data[q+j]=b[j][v]}hdr[q+3]=15360;d.data[q+3]=255}x.putImageData(d,0,0);
  const r={blob,c,hdr,cut};developed=[r,...developed].slice(0,2);return r}
 let turn=0;async function load(blob,name){
- const my=++turn;let dev=null;const im=await createImageBitmap(blob).catch(async()=>{dev=await develop(blob)});if(my!==turn)return false;const c=dev?dev.c:canvasOf(im,Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE)));const cut=dev?dev.cut:c.width<im.width;W=c.width;H=c.height;
+ const my=++turn;let dev=null;const im=await createImageBitmap(blob).catch(async()=>{dev=await develop(blob)});if(my!==turn)return false;const c=dev?dev.c:canvasOf(im,Math.min(BIG,gl.getParameter(gl.MAX_TEXTURE_SIZE)));const cut=dev?dev.cut:c.width<im.width;W=c.width;H=c.height;
  [c,blurred(c,320,5),blurred(c,900,6)].forEach((t,i)=>{gl.activeTexture(gl.TEXTURE0+i);if(dev&&!i)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,W,H,0,gl.RGBA,gl.HALF_FLOAT,dev.hdr);else gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,t);if(!i)gl.generateMipmap(gl.TEXTURE_2D)});gl.uniform1f(U.hdr,+!!dev);
- freshMasks(c);Z={z:1,x:.5,y:.5};photoName=name;ready=true;note(cut?'This photo was reduced to 4096 px on its long side for editing.':'');return true}
+ freshMasks(c);Z={z:1,x:.5,y:.5};photoName=name;ready=true;note(cut?`This photo was reduced to ${BIG} px on its long side for editing.`:'');return true}
 
 /* ---------- 2b. Masks ----------
    A mask is a shape plus its own sliders. Shapes are drawn on small canvases and handed to the graphics card, one layer each.
@@ -303,7 +303,7 @@ function calmBlur(){const c=canvasOf(srcC,900),w=c.width,h=c.height,x=c.getConte
  for(let i=0;i<3;i++){pass(a,b,w,h,4,w*4);pass(b,a,h,w,w*4,4)}
  for(let i=0;i<n;i++){for(let j=0;j<3;j++)d.data[i*4+j]=a[i*4+j]/a[i*4+3];d.data[i*4+3]=255}x.putImageData(d,0,0);return c}
 function setSubject(id,c){subj={id,cv:c};subjVer++;if(!c)return;const p=pad(MW,MH);p.getContext('2d').drawImage(c,0,0,MW,MH);upload(MAX,p);gl.activeTexture(gl.TEXTURE4);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,calmBlur())}
-function freshMasks(c){srcC=c;const f=Math.min(1,2048/Math.max(W,H));MW=Math.max(1,Math.round(W*f));MH=Math.max(1,Math.round(H*f));sig=[];pads=[];subj={id:'',cv:null};gl.activeTexture(gl.TEXTURE3);gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.R8,MW,MH,MAX+1,0,gl.RED,gl.UNSIGNED_BYTE,null)}
+function freshMasks(c){srcC=c;const f=Math.min(1,BIG/2/Math.max(W,H));MW=Math.max(1,Math.round(W*f));MH=Math.max(1,Math.round(H*f));sig=[];pads=[];subj={id:'',cv:null};gl.activeTexture(gl.TEXTURE3);gl.texImage3D(gl.TEXTURE_2D_ARRAY,0,gl.R8,MW,MH,MAX+1,0,gl.RED,gl.UNSIGNED_BYTE,null)}
 /* finding the subject: once on the whole photo, then again closer up, so thin parts such as legs and beaks are not lost */
 async function look(x0,y0,w,h){const n=1024,c=pad(n,n),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(srcC,x0,y0,w,h,0,0,n,n);const r=await cutter.find(x.getImageData(0,0,n,n).data);const d=x.createImageData(n,n);for(let i=0;i<n*n;i++){d.data[i*4]=d.data[i*4+1]=d.data[i*4+2]=r[i];d.data[i*4+3]=255}x.putImageData(d,0,0);return[c,r]}
 async function findSubject(){const w=W,h=H,src=srcC,[far,r]=await look(0,0,w,h),n=1024;let l=n,t=n,R=-1,B=-1,sum=0;for(let i=0;i<n*n;i++)if(r[i]>127){const X=i%n,Y=i/n|0;sum++;if(X<l)l=X;if(X>R)R=X;if(Y<t)t=Y;if(Y>B)B=Y}
@@ -430,7 +430,7 @@ const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.res
 use('cutout').then(c=>{cutter=c;sync()});
 /* AI upscaling: the finished edit is cut into overlapping tiles, each is enlarged, and the middles are put together */
 let upscaler=null,upk=1,saving=null;const upSize=()=>{const b=cropBox(S);return[Math.round(b.w*W),Math.round(b.h*H)]};
-function upText(){G('AI up').hidden=!upscaler;if(!ready||!upscaler)return;const[w,h]=upSize(),big=w*h*16>1e8||Math.max(w,h)*4>16384;$('up').options[2].disabled=big;if(big&&upk==4)upk=2;$('up').value=upk;
+function upText(){G('AI up').hidden=!upscaler;if(!ready||!upscaler)return;const[w,h]=upSize(),big=w*h*16>(BIG<4096?3e7:1e8)||Math.max(w,h)*4>16384;$('up').options[2].disabled=big;if(big&&upk==4)upk=2;$('up').value=upk;
  $('upsay').textContent=upk>1?w+' × '+h+' pixels become '+w*upk+' × '+h*upk+' when you save.'+(big?' 4× would be too big for this photo.':''):big?'4× is only for smaller photos and crops.':'';if(!saving)$('save').textContent=upk>1?'Save '+upk+'× JPEG':'Save JPEG'}
 $('up').onchange=e=>{upk=+e.target.value;upText()};use('upscale').then(u=>{upscaler=u;sync()});
 async function enlarge(k,job){const[w,h]=upSize();draw(w,h,S,false,false);const src=pad(w,h),x=src.getContext('2d',{willReadFrequently:true});x.drawImage(cv,0,0);paint();const out=pad(w*k,h*k),y=out.getContext('2d'),T=320,E=32,step=T-2*E,at=n=>{const l=[];for(let p=0;;p+=step){if(p+T>=n){l.push(Math.max(0,n-T));return l}l.push(p)}},X=at(w),Y=at(h);let n=0;
@@ -465,6 +465,10 @@ const PLACE={top:['linear',[.5,.05,.5,.6]],bottom:['linear',[.5,.95,.5,.4]],left
 async function askMasks(list,have,here,rows){let l=[...have];for(const q of list){const p=PLACE[q?.where];if(!p)continue;const old=l.find(m=>m.by==q.where),a=fixAdj({...old?.a,...q.a}),name=q.where[0].toUpperCase()+q.where.slice(1);if(!Object.keys(a).length){if(old){l=l.filter(m=>m!==old);rows.push([name+' mask','removed'])}continue}
   if(!old&&l.length>=MAX)continue;if(/ground|subj/.test(p[0])&&(!cutter||here&&!(await subject())))continue;
   l=old?l.map(m=>m===old?{...m,a}:m):[...l,newMask(p[0],{a,by:q.where,...(p[1]?{g:p[1]}:{})})];for(const k in a)if(a[k]!==old?.a[k])rows.push([name+': '+MADJ.find(x=>x[0]==k)[1].toLowerCase(),(a[k]>0?'+':'−')+Math.abs(a[k])])}return rows.length?l:null}
+/* for LazyRoom Lite, which works by words: its previous change, the light in the original photo, and the middle of the subject */
+const lastDid=M=>{const l=[];for(const{did:d}of M.slice(M.findLastIndex(m=>m.cut)+1))if(d)d.op=='pop'?l.pop():d.op=='swap'?l.splice(-1,1,d):l.push(d);return l.at(-1)};
+const lightOf=()=>{const n=96,x=pad(n,n).getContext('2d');x.drawImage(srcC,0,0,n,n);const d=x.getImageData(0,0,n,n).data,l=[];let colour=0;for(let i=0;i<d.length;i+=4){const a=Math.max(d[i],d[i+1],d[i+2]);l.push((d[i]*.3+d[i+1]*.59+d[i+2]*.11)/255);colour+=a?(a-Math.min(d[i],d[i+1],d[i+2]))/a:0}l.sort((a,b)=>a-b);return{low:l[n*n*.01|0],middle:l[n*n>>1],high:l[n*n*.99|0],colour:colour/n/n}};
+const middle=()=>{const n=100,x=pad(n,n).getContext('2d');x.drawImage(subj.cv,0,0,n,n);const d=x.getImageData(0,0,n,n).data;let l=n,t=n,r=-1,b=-1;for(let i=0;i<n*n;i++)if(d[i*4]>127){const X=i%n,Y=i/n|0;l=Math.min(l,X);r=Math.max(r,X);t=Math.min(t,Y);b=Math.max(b,Y)}return r<0?null:[(l+r+1)/2,(t+b+1)/2]};
 async function ask(text){
  text=text.trim();if(!text||C.busy||!ready)return;
  const c=C,M=msgs,ctl=c.busy=new AbortController();M.push({who:'me',text});c.t=Date.now();$('box').value='';keep();chat();
@@ -475,14 +479,17 @@ async function ask(text){
   const now={...S},{cut,masks:mk,...plain}=now,size=W+'x'+H;
   // both pictures are drawn before anything else can run, so they always belong to this chat
   if(lim?.images)opt.images=await Promise.all([blobAt(1100,.85,DEF,true),...(lim.images.maxCount>1?[blobAt(1100,.85,now,false)]:[])]);
+  if(lim?.words)opt.words={text,now:plain,masks:mk.filter(m=>m.by).map(m=>({where:m.by,...m.a})),last:lastDid(M),stats:lightOf()};
   const past=M.slice(M.findLastIndex(m=>m.cut)+1,-1).slice(-12).filter(m=>!m.err).map(m=>({role:m.who=='me'?'user':'assistant',content:m.who=='me'?m.text:JSON.stringify({reply:m.text,changes:Object.fromEntries((m.diff||[]).map(d=>[d[0],d[2]]))})}));
   const extra=!opt.images?'\nNo image can be sent in this view: say you are working without seeing the photo.':opt.images.length<2?'\nOnly image 1 is attached.':'';
   const out=await sample.json([{role:'user',content:RULES+extra},...past,{role:'user',content:`Current settings: ${JSON.stringify(plain)}${mk.length?'\nMasks already on the photo: '+JSON.stringify(mk.map(m=>({where:m.by||KIND[m.kind],...m.a}))):''}\nOriginal size: ${size}\nRequest: ${text}`}],opt);
   if(ctl.signal.aborted)throw{code:'cancelled'};
   const outline=out?.cut&&cutter&&(C!==c||await subject());if(ctl.signal.aborted)throw{code:'cancelled'};
+  if(out?.centre&&cutter&&C===c&&await subject()&&C===c){const q=middle();if(q)[out.changes.cropX,out.changes.cropY]=q}if(ctl.signal.aborted)throw{code:'cancelled'};
   const here=C===c,cur=here?S:c.S,extra2=[],ch=clean(out?.changes&&typeof out.changes=='object'?out.changes:{}),diff=Object.entries(ch).filter(([k,v])=>v!==cur[k]&&!(outline&&/^area/.test(k))).map(([k,v])=>[k,cur[k],v]);
-  const reply=String(out?.reply||'Done.');const more={};if(outline)more.cut=1;if(Array.isArray(out?.masks)){const l=await askMasks(out.masks,cur.masks,here,extra2);if(l)more.masks=l}
-  M.push({who:'ai',text:reply,diff,...(extra2.length?{extra:extra2}:{})});
+  let reply=String(out?.reply||'Done.');const more={};if(outline)more.cut=1;if(Array.isArray(out?.masks)){const l=await askMasks(out.masks,cur.masks,here,extra2);if(l)more.masks=l}
+  let did=out?.did;if(did&&!diff.length&&!extra2.length&&!(more.cut&&!cur.cut)){reply=here&&out.masks.some(m=>/ground|subj/.test(m.where))&&!subj.cv?out.lost:out.same;did=null}else if(did&&out.cut&&!outline&&here)reply+=' '+out.oval;
+  M.push({who:'ai',text:reply,diff,...(extra2.length?{extra:extra2}:{}),...(did?{did}:{})});
   if(here&&C===c){Object.assign(S,ch,more);commit()}else{c.S={...c.S,...ch,...more};if(diff.length||extra2.length){c.hist=[...c.hist.slice(0,c.at+1),{...c.S}];c.at=c.hist.length-1}c.news=true}
   if(here&&voice&&$('say').getAttribute('aria-pressed')=='true')voice.speak(reply.slice(0,1900)).catch(()=>{});
  }catch(e){if(e?.code!='cancelled')M.push({who:'ai',err:1,text:e?.code=='left'?'You switched chats before I could look at this photo. Please ask again.':e?.code=='none'?'The assistant only works when this page is open inside Claude and you are signed in. The sliders still work.':FAIL[e?.code]||'That didn’t work. Nothing was changed; please try again.'})}

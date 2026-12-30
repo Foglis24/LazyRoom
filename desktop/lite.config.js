@@ -1,0 +1,5 @@
+// Builds LazyRoom Lite: the same program with a lighter outline model and without the AI engine, for a computer with 4 GB of memory. Based on "build" in package.json.
+const b = require('./package.json').build, [models] = b.extraResources, ID = 'lazyroom-lite';
+module.exports = { ...b, appId: 'local.lazyroom.lite', productName: 'LazyRoom Lite', extraMetadata: { name: ID, productName: 'LazyRoom Lite', lite: true, desktopName: ID + '.desktop' },
+  extraResources: [{ ...models, filter: ['isnet*', 'realesr*'] }],
+  linux: { ...b.linux, synopsis: 'Edit photos by saying what you want, for computers with little memory', executableName: ID, desktop: { entry: { ...b.linux.desktop.entry, StartupWMClass: ID } } }, pacman: { ...b.pacman, artifactName: 'LazyRoom-Lite-${version}-x86_64.pkg.tar.xz', depends: b.pacman.depends.filter(d => d !== 'vulkan-icd-loader') } };

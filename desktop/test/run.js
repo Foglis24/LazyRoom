@@ -1,12 +1,14 @@
 // Drives the real program against a pretend llama.cpp engine. The AI model and the internet are not needed.
 //   npm test                     tests the source
 //   npm test -- "C:\...\X.exe"   tests a built program instead (on Linux: its full path)
+//   npm test -- --lite           tests LazyRoom Lite
 // The parts share nothing (own server, own data folder), so they run at the same time.
 // On Linux without a screen, run it as: xvfb-run -a npm test
 const { _electron } = require('playwright-core'), { spawn } = require('child_process');
 const http = require('http'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const args = process.argv.slice(2), ROOT = path.join(__dirname, '..'), linux = process.platform === 'linux';
 
+const LITE = args.includes('--lite'); // tests LazyRoom Lite
 const BIRD = path.join(__dirname, 'bird.jpg');
 const FAKE = ['a', 'b'].map(name => { const data = Buffer.alloc(3e6, name); return { name, data, size: data.length, sha: crypto.createHash('sha256').update(data).digest('hex') }; });
 function server() {
@@ -42,7 +44,7 @@ async function part(name, exe) {
   const check = (what, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} [${name}] ${what}${ok ? '' : ' - got: ' + JSON.stringify(got)}`); };
   const is = (what, got, want) => check(what, JSON.stringify(got) === JSON.stringify(want), got);
   const launch = async (outline = false) => { // the outline model is large, so only the part that tests it loads it
-    const env = { ...process.env, PA_AI_TEST: JSON.stringify({ port: srv.port, dir: M, files: FAKE.map(f => ({ name: f.name, size: f.size, sha: f.sha, url: 'http://127.0.0.1:' + srv.port + '/' + f.name })) }) }; if (outline) delete env.PA_NO_CUTOUT; else env.PA_NO_CUTOUT = '1'; delete env.ELECTRON_RUN_AS_NODE;
+    const env = { ...process.env, PA_AI_TEST: JSON.stringify({ port: srv.port, lite: LITE || name === 'lite', dir: M, files: FAKE.map(f => ({ name: f.name, size: f.size, sha: f.sha, url: 'http://127.0.0.1:' + srv.port + '/' + f.name })) }) }; if (outline) delete env.PA_NO_CUTOUT; else env.PA_NO_CUTOUT = '1'; delete env.ELECTRON_RUN_AS_NODE;
     a = await _electron.launch({ executablePath: exe || require('electron'), env, args: [
       ...(linux ? [...(process.getuid() ? [] : ['--no-sandbox']), '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), '--user-data-dir=' + T, ...(exe ? [] : [ROOT])] });
     is('uses the temporary data folder', path.resolve(await a.evaluate(({ app }) => app.getPath('userData'))).toLowerCase(), path.resolve(T).toLowerCase());
@@ -55,6 +57,7 @@ async function part(name, exe) {
   const until = (f, arg) => p.waitForFunction(f, arg).then(() => true, () => false);
   const lastMsg = () => p.locator('#log > div').last().textContent();
   const say = async t => { await p.fill('#box', t); await p.click('#send'); };
+  const WARM = LITE ? '^I made the photo warmer' : '^Warmer now', TEMP = LITE ? '20' : '35';
   const answered = re => until(s => new RegExp(s).test(document.querySelector('#log').lastElementChild.textContent), re);
   const menu = (m, l) => a.evaluate(({ Menu }, [m, l]) => Menu.getApplicationMenu().items.find(i => i.label === m).submenu.items.find(i => i.label.startsWith(l)).click(), [m, l]);
   const warmth = () => p.evaluate(async () => { await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); const c = document.createElement('canvas'); c.width = c.height = 40; const x = c.getContext('2d'); x.drawImage(cv, 0, 0, 40, 40); const d = x.getImageData(0, 0, 40, 40).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] - d[i + 2]; return s / 1600; });
@@ -91,7 +94,7 @@ async function part(name, exe) {
       const e0 = await light(...R); await slide('dehaze', 60); check('dehaze changes the picture', await light(...R) !== e0, e0); await slide('dehaze', 0); await slide('noise', 60); check('noise reduction keeps the brightness', Math.abs(await light(...R) - r0) < 6, [r0, await light(...R)]); await slide('noise', 0);
       const f = path.join(T, 'm.jpg'), red = await p.evaluate(() => { document.getElementById('k-show').click(); return document.getElementById('k-show').checked; }); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, f); await menu('File', 'Save'); await until(() => note.textContent === 'Saved');
       const px = await p.evaluate(async b64 => { const i = new Image(); i.src = 'data:image/jpeg;base64,' + b64; await i.decode(); const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(i, i.width * .15, i.height * .5, 8, 8, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); }, fs.readFileSync(f).toString('base64')); check('the saved photo has the edit but not the red', red && px[0] - px[1] < 60 && px[0] + px[1] + px[2] > (l0 + 15) * 3, [red, px]);
-      srv.mode = 'mask'; const t0 = await light(.85, .06), low = await light(.85, .9); await say('darken the sky'); check('the assistant adds a mask', await answered('^Darker sky.*Top: exposure'), await lastMsg()); check('and it darkens the top', await light(.85, .06) < t0 - 10, [t0, await light(.85, .06)]); is('and leaves the rest of the photo alone', await light(.85, .9), low); is('in the list', await masks(), 2); await say('make the sky darker again'); await until(() => send.textContent === 'Send'); await settle(); is('asking again reuses that mask', await masks(), 2);
+      srv.mode = 'mask'; const t0 = await light(.85, .06), low = await light(.85, .9); await say('darken the sky'); check('the assistant adds a mask', await answered(LITE ? 'top of the photo darker.*Top: exposure' : '^Darker sky.*Top: exposure'), await lastMsg()); check('and it darkens the top', await light(.85, .06) < t0 - 10, [t0, await light(.85, .06)]); is('and leaves the rest of the photo alone', await light(.85, .9), low); is('in the list', await masks(), 2); await say('make the sky darker again'); await until(() => send.textContent === 'Send'); await settle(); is('asking again reuses that mask', await masks(), 2);
       await p.locator('#mlist .pick').first().click(); await settle(); if (await p.locator('#mopt').isVisible()) await p.uncheck('#k-show');
       const keep = await light(...L); await p.waitForTimeout(500); await a.close(); await launch(); const back = [await masks(), await light(...L)]; check('after restart: the masks', back[0] === 2 && Math.abs(back[1] - keep) < 3, [keep, ...back]);
     },
@@ -138,7 +141,7 @@ async function part(name, exe) {
       await p.click('#compare'); is('left is the original, right is the edit', [await light(...L), await light(...R)], [l0, r1]); await shot('compare');
       const box = await p.locator('#cv').boundingBox(), y = box.y + box.height * .3, go = async (a, b) => { await p.mouse.move(box.x + box.width * a, y); await p.mouse.down(); await p.mouse.move(box.x + box.width * b, y, { steps: 5 }); await p.mouse.up(); };
       await go(.5, .95); is('dragged to the right: the original', [await light(...L), await light(...R)], [l0, r0]); await go(.95, .05); is('dragged to the left: the edit', [await light(...L), await light(...R)], [l1, r1]);
-      await p.keyboard.press('End'); is('works with the keyboard', await light(...R), r0); await p.click('#before'); is('Before hides the line', await p.locator('#split').isVisible(), false); await p.click('#before'); await go(.99, .5);
+      await p.keyboard.press('End'); is('works with the keyboard', await light(...R), r0); await p.click('#before'); await settle(); is('Before hides the line', await p.locator('#split').isVisible(), false); await p.click('#before'); await go(.99, .5);
       await slide('exposure', -1); check('the edit changes live beside the original', await light(...L) === l0 && await light(...R) > r1 + 5, [l0, await light(...L), r1, await light(...R)]);
       const f = path.join(T, 'c.jpg'); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, f); await menu('File', 'Save'); await until(() => note.textContent === 'Saved'); const s = await size(f, .15); await menu('View', 'Compare'); is('the menu turns it off', await p.locator('#split').isVisible(), false); check('the saved photo is all edit, without the line', Math.abs(s.light - await light(...L)) < 4, [s, await light(...L)]);
     },
@@ -159,13 +162,27 @@ async function part(name, exe) {
       await p.waitForTimeout(500); await a.close(); await launch(); await p.waitForTimeout(300); check('after restart: the RAW photo and its edit', Math.abs(await light(...A) - now) < 3, [now, await light(...A)]);
       const n = await p.locator('#list .pick').count(); await p.setInputFiles('#file', j); check('a broken RAW is refused politely', await until(() => /could not be opened/.test(note.textContent)), await p.textContent('#note')); is('and changes nothing', [await p.locator('#list .pick').count(), Math.abs(await light(...A) - now) < 3], [n, true]);
     },
+    async lite() {
+      const L = require('../lite.js'); let wrong = []; // what each request must lead to: place, change (and one colour)
+      for (const [q, want] of Object.entries(require('./requests.json'))) { const o = L.understand(q), got = o.type === 'edit' ? o.edits.map(e => [e.place, e.change, ...(e.colour === 'all' ? [] : [e.colour])].join(': ')).join(' + ') : o.type; if (got !== want) wrong.push([q, got]); } is('understands all the listed requests', wrong, []);
+      await launch(true); p.setDefaultTimeout(60000); const v = k => p.inputValue('#' + k), done = async t => { const n = await p.locator('#log > div').count(); await say(t); await until(n => send.textContent === 'Send' && document.querySelectorAll('#log > div').length === n + 2, n); return lastMsg(); };
+      await p.click('#ai'); check('nothing to download', await until(() => /nothing to download/.test(aisay.textContent)) && !await p.locator('#aiget').isVisible(), await p.textContent('#aisay')); await p.click('#aino');
+      const T = [.85, .06], D = [.85, .9], t0 = await light(...T), d0 = await light(...D); await done('darken the sky'); const t1 = await light(...T); check('darkens the sky only', t1 < t0 - 8 && await light(...D) === d0, [t0, t1, d0, await light(...D)]);
+      await done('a bit less'); const t2 = await light(...T); check('"a bit less" goes half way back', t2 > t1 && t2 < t0, [t0, t2, t1]); await done('a bit less'); const t3 = await light(...T); check('and again', t3 > t2 && t3 < t0, [t0, t3, t2]); await done('undo that'); is('"undo that" takes it back, with its mask', [await light(...T), await masks()], [t0, 0]);
+      await done('λίγο πιο ζεστό και με πιο έντονη αντίθεση'); is('two changes at once, in Greek', [await v('temp'), await v('contrast')], ['10', '20']); check('and answers in Greek', /^Άλλαξα τη φωτογραφία/.test(await lastMsg()), await lastMsg()); await done('undo that'); is('undone together', [await v('temp'), await v('contrast')], ['0', '0']);
+      const was = await p.evaluate(() => [...document.querySelectorAll('#adj input[type=range]')].map(e => e.value).join()); check('a question is answered', /^Dehaze removes/.test(await done('what does dehaze do?')), await lastMsg()); check('an unclear request says so', /^I did not understand/.test(await done('sing me a song')), await lastMsg()); check('removing things is refused', /^I cannot remove/.test(await done('remove the stick')), await lastMsg()); is('none of these change the photo', await p.evaluate(() => [...document.querySelectorAll('#adj input[type=range]')].map(e => e.value).join()), was);
+      const B = [.47, .6], b0 = await light(...B), s = Date.now(); await done('make the bird brighter'); console.log(`     [lite] the outline and the edit took ${((Date.now() - s) / 1000).toFixed(1)} s`); check('finds the bird and brightens only that', await light(...B) > b0 + 8 && Math.abs(await light(...T) - t0) < 2, [b0, await light(...B), t0, await light(...T)]); await done('undo that');
+      await p.click('#ideas button:nth-child(2)'); await until(() => send.textContent === 'Send' && cut.checked); is('a button makes it stand out', [await p.isChecked('#cut'), await v('bgBlur')], [true, '25']); await done('undo that');
+      await done('crop it square'); is('a crop keeps the bird in the middle', [Math.abs(await v('cropX') - 47) < 5, await p.evaluate(() => Math.round(cv.width / cv.height * 100))], [true, 100]); await done('undo that'); await settle(); is('and can be undone', [await v('cropX'), await p.evaluate(() => cv.width === cv.height)], ['50', false]);
+      await p.click('#ideas button:nth-child(1)'); await until(() => send.textContent === 'Send' && sharpen.value === '25'); check('a starting edit', /starting edit/.test(await lastMsg()) && await v('sharpen') === '25', await lastMsg()); await shot('lite'); is('the AI engine was not used', srv.last, null);
+    },
     async restart() {
       await launch(); is('the first photo goes into the first chat', await p.locator('#list .pick').count(), 1);
       await p.setInputFiles('#file', BIRD); check('own photo opens in a new chat', await until(() => document.querySelectorAll('#list .pick').length === 2 && !document.body.hasAttribute('data-empty')), await p.textContent('#note'));
-      await say('warmer'); check('reply is shown', await answered('^Warmer now'), await lastMsg()); await p.waitForTimeout(500);
+      await say('warmer'); check('reply is shown', await answered(WARM), await lastMsg()); await p.waitForTimeout(500);
       await a.close(); await launch();
-      is('after restart: both chats', await p.locator('#list .pick').count(), 2); is('after restart: the edit', await p.inputValue('#temp'), '35'); is('after restart: the photo', await p.evaluate(() => document.body.hasAttribute('data-empty')), false);
-      await say('again'); check('the assistant still works', await until(() => send.textContent === 'Send' && /^Warmer now/.test(document.querySelector('#log').lastElementChild.textContent)), await lastMsg());
+      is('after restart: both chats', await p.locator('#list .pick').count(), 2); is('after restart: the edit', await p.inputValue('#temp'), TEMP); is('after restart: the photo', await p.evaluate(() => document.body.hasAttribute('data-empty')), false);
+      const m0 = await p.locator('#log > div').count(); await say(LITE ? 'make it warmer' : 'again'); check('the assistant still works', await until(([n, m]) => send.textContent === 'Send' && new RegExp(n).test(document.querySelector('#log').lastElementChild.textContent) && document.querySelectorAll('#log > div').length === m + 2, [WARM, m0]), await lastMsg());
       await menu('File', 'New chat'); check('New chat is empty', await until(() => document.body.hasAttribute('data-empty')), 'not empty');
     }
   };
@@ -177,7 +194,7 @@ async function part(name, exe) {
 
 const i = args.indexOf('--part'), exe = args.find((x, n) => /[\\/]/.test(x) && n !== i + 1);
 if (i >= 0) part(args[i + 1], exe);
-else Promise.all(['assistant', 'files', 'restart', 'masks', 'outline', 'raw', 'compare', 'upscale'].map(n => new Promise(done => {
+else Promise.all([...(LITE ? [] : ['assistant']), 'files', 'restart', 'masks', 'outline', 'raw', 'compare', 'upscale', ...(LITE || !exe ? ['lite'] : [])].map(n => new Promise(done => {
   const c = spawn(process.execPath, [__filename, '--part', n, ...args], { stdio: 'inherit' }), t = setTimeout(() => { console.log(`FAIL [${n}] took longer than 90 seconds`); c.kill(); }, 90000);
   c.on('exit', code => { clearTimeout(t); done(code === 0); });
 }))).then(r => { const ok = r.every(Boolean); console.log(ok ? '\nALL PARTS PASSED' : '\nSOMETHING FAILED'); process.exit(ok ? 0 : 1); });
