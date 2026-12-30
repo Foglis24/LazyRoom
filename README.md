@@ -8,21 +8,25 @@ A photo editor for Windows that you talk to. Say what you want, such as "make th
 
 - **Edits by request.** Type what you want, or dictate it with Windows + H. It tells you what it changed.
 - **Leaves you in control.** Every change is a normal slider you can move, undo or reset.
-- **Covers the basics.** Light, colour, crop, sharpening, vignette and a mixer for single colours.
-- **Treats subject and background separately.** It places a soft oval on the subject, so the background can go darker, calmer or blurrier.
+- **Covers the basics.** Light, colour, crop, sharpening, dehaze, noise reduction, vignette, a histogram and a mixer for single colours.
+- **Finds the exact outline of the subject.** The background can go darker, calmer or blurrier without touching the bird.
+- **Has masks.** Subject, background, brush, linear and radial gradients, bright areas and dark areas, up to eight at once, each with its own sliders. The assistant uses them too: try "darken the sky".
+- **Zooms.** Turn the mouse wheel over the photo. Hold Space and drag to move around.
 - **Keeps several chats.** Each has its own photo, edit and messages, and they are still there next time.
 - **Saves a JPEG copy.** Your original file is never changed.
 
 <img src="docs/colour-mixer.png" alt="The colour mixer, where each slider track shows the colour it changes" width="272">
 
+![A subject mask shown in red, following the outline of the heron](docs/masks.png)
+
 ## What you need
 
 - Windows 10 or 11, 64-bit
 - [Ollama](https://ollama.com/download), a free program that runs AI on your computer
-- About 7 GB of free disk space for the AI model
+- About 8 GB of free disk space, mostly for the AI model
 - A graphics card with 8 GB of memory or more is a sensible starting point. LazyRoom was built and tested on a 12 GB NVIDIA RTX 2060, where an answer usually takes about 7 seconds. Nothing smaller has been tested.
 
-The sliders, crop and saving work without Ollama.
+The sliders, masks, crop and saving work without Ollama.
 
 ## Install
 
@@ -41,12 +45,16 @@ Installing a newer version, or uninstalling, keeps your chats.
 - Crop it for Instagram, keep the whole bird
 - The white feathers are too bright
 - Less green in the grass
+- Make the sky darker
+- Brighten only the dark areas
 - κάν’ το λίγο πιο ζεστό
 
 ## Limits
 
 - The AI makes mistakes, and sometimes describes an edit wrongly. Check the photo; **Undo** always works.
-- It cannot remove objects, retouch, or follow an exact outline.
+- It cannot remove objects or retouch.
+- The outline can miss fine details, or pick the wrong subject in a busy photo. **Paint** and **Erase** on the mask fix that.
+- When you ask for "the sky", the assistant uses a soft gradient from the top. It does not find the real edge of the sky.
 - It opens JPEG, PNG and WebP, not RAW or HEIC.
 - Photos are edited and saved at up to 4096 pixels on the long side.
 
@@ -62,14 +70,18 @@ You need [Node.js](https://nodejs.org) 22.12 or newer.
 cd desktop
 npm install
 npm start           # run the app
-npm test            # automated test with a pretend Ollama, no AI model needed
+npm test            # automated test with a pretend Ollama; uses the real outline model
 npm run installer   # build the Windows installer into desktop/dist
 ```
+
+The first of these also downloads the outline model (115 MB) into `desktop/models` and checks it.
 
 | Path | What it is |
 | --- | --- |
 | `editor/index.html` | The editor page: interface, sliders and the WebGL2 photo engine |
 | `desktop/main.js` | Window, menus, saving, and everything to do with Ollama |
+| `desktop/cutout.js` | Finds the outline of the subject, in a process of its own |
+| `desktop/get-model.js` | Downloads the outline model |
 | `desktop/preload.js` | The only bridge between the page and `main.js` |
 | `desktop/shim.js` | Connects the editor page to the desktop app |
 | `desktop/build-page.js` | Builds `desktop/page/` from `editor/`. Never edit `page/` by hand |
@@ -80,5 +92,6 @@ The model is Qwen 3.5 9B, set by `MODEL` in `desktop/main.js`. The page runs wit
 ## Credits
 
 - AI model: [Qwen 3.5](https://ollama.com/library/qwen3.5), run by [Ollama](https://ollama.com)
+- Outline model: [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (MIT), in the [ONNX version](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX), run by [ONNX Runtime](https://onnxruntime.ai) (MIT)
 - Built with [Electron](https://www.electronjs.org), set in [IBM Plex Sans](https://github.com/IBM/plex)
 - Interface redesigned with [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0

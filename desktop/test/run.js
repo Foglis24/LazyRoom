@@ -5,7 +5,7 @@
 // On Linux without a screen, run it as: xvfb-run -a npm test
 const { _electron } = require('playwright-core'), { spawn } = require('child_process');
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
-const ROOT = path.join(__dirname, '..'), linux = process.platform === 'linux';
+const args = process.argv.slice(2), ROOT = path.join(__dirname, '..'), linux = process.platform === 'linux';
 
 function server() {
   const s = { mode: 'ok', last: null, models: ['qwen3.5:9b'] };
@@ -19,6 +19,7 @@ function server() {
     if (s.mode === 'slow') return;
     if (s.mode === 'memory') return send(500, { error: 'model requires more system memory than is available' });
     if (s.mode === 'junk') return send(200, { message: { role: 'assistant', content: '{"reply":"cut o' } });
+    if (s.mode === 'mask') return send(200, { message: { role: 'assistant', content: JSON.stringify({ subject: { left: 40, top: 20, right: 60, bottom: 90 }, changes: [{ setting: 'exposure', value: -1 }, { setting: 'bgExposure', value: -1 }], masks: [{ where: 'top', changes: [{ setting: 'exposure', value: -1.5 }] }], reply: 'Darker sky.' }) } });
     send(200, { message: { role: 'assistant', content: JSON.stringify({ subject: { left: 400, top: 200, right: 600, bottom: 900 }, changes: [{ setting: 'temp', value: 35 }, { setting: 'bgBlur', value: 20 }], reply: 'Warmer now.' }) } });
   }); });
   return new Promise(ok => srv.listen(0, '127.0.0.1', () => ok(Object.assign(s, { port: srv.address().port, close: () => { srv.close(); srv.closeAllConnections(); } }))));
@@ -28,8 +29,8 @@ async function part(name, exe) {
   const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-test-')), srv = await server(); let bad = 0, a, p;
   const check = (what, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} [${name}] ${what}${ok ? '' : ' - got: ' + JSON.stringify(got)}`); };
   const is = (what, got, want) => check(what, JSON.stringify(got) === JSON.stringify(want), got);
-  const launch = async () => {
-    const env = { ...process.env, PA_AI_PORT: String(srv.port) }; delete env.ELECTRON_RUN_AS_NODE;
+  const launch = async (outline = false) => { // the outline model is large, so only the part that tests it loads it
+    const env = { ...process.env, PA_AI_PORT: String(srv.port) }; if (outline) delete env.PA_NO_CUTOUT; else env.PA_NO_CUTOUT = '1'; delete env.ELECTRON_RUN_AS_NODE;
     a = await _electron.launch({ executablePath: exe || require('electron'), env, args: [
       ...(linux ? ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), '--user-data-dir=' + T, ...(exe ? [] : [ROOT])] });
     is('uses the temporary data folder', path.resolve(await a.evaluate(({ app }) => app.getPath('userData'))).toLowerCase(), path.resolve(T).toLowerCase());
@@ -44,7 +45,47 @@ async function part(name, exe) {
   const menu = (m, l) => a.evaluate(({ Menu }, [m, l]) => Menu.getApplicationMenu().items.find(i => i.label === m).submenu.items.find(i => i.label.startsWith(l)).click(), [m, l]);
   const warmth = () => p.evaluate(async () => { await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); const c = document.createElement('canvas'); c.width = c.height = 40; const x = c.getContext('2d'); x.drawImage(cv, 0, 0, 40, 40); const d = x.getImageData(0, 0, 40, 40).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] - d[i + 2]; return s / 1600; });
 
+  const settle = () => p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(r)))));
+  const light = async (x, y) => { await settle(); return p.evaluate(([x, y]) => { const c = document.createElement('canvas'); c.width = c.height = 8; const g = c.getContext('2d'), n = Math.round(cv.width * .02); g.drawImage(cv, cv.width * x - n / 2, cv.height * y - n / 2, n, n, 0, 0, 8, 8); const d = g.getImageData(0, 0, 8, 8).data; let s = 0; for (let i = 0; i < d.length; i += 4) s += d[i] + d[i + 1] + d[i + 2]; return Math.round(s / 192); }, [x, y]); };
+  const slide = (id, v) => p.evaluate(([id, v]) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); }, [id, v]);
+  const drag = async (...pts) => { const b = await p.locator('#cv').boundingBox(), at = ([x, y]) => [b.x + b.width * x, b.y + b.height * y]; await p.mouse.move(...at(pts[0])); await p.mouse.down(); for (const q of pts.slice(1)) await p.mouse.move(...at(q), { steps: 6 }); await p.mouse.up(); };
+  const add = k => p.click(`[data-add="${k}"]`), masks = () => p.locator('#mlist li').count(), openMasks = () => p.click('[data-g="Masks"] summary');
+  const plain = async () => { await p.click('#reset'); await openMasks(); };
+  const shot = async n => { if (args.includes('--shots')) await p.screenshot({ path: path.join(os.tmpdir(), 'pa-' + n + '.png') }); };
+
   const PARTS = {
+    async masks() {
+      await launch(); await plain(); const L = [.15, .5], R = [.85, .5], l0 = await light(...L), r0 = await light(...R);
+      is('no outline button without the model', await p.locator('[data-add="subject"]').isVisible(), false);
+      await add('brush'); await slide('m-exposure', 2); is('an empty brush changes nothing', await light(...L), l0);
+      await drag([.1, .5], [.2, .5]); const l1 = await light(...L); check('painting changes that place', l1 > l0 + 15, [l0, l1]); is('and nothing else', await light(...R), r0); await shot('brush');
+      await menu('Edit', 'Undo'); is('undo takes the stroke away', await light(...L), l0); await menu('Edit', 'Redo'); is('redo brings it back', await light(...L), l1);
+      await p.click('#mp-erase'); await slide('b-size', 40); await slide('b-soft', 0); await drag([.08, .5], [.22, .5]); is('erasing puts it back', await light(...L), l0);
+      await add('linear'); await slide('m-exposure', -2); await drag([.1, .5], [.5, .5]); const g = [await light(...L), await light(...R)]; check('linear gradient works on one side only', g[0] < l0 - 15 && g[1] === r0, [l0, r0, g]); await shot('linear');
+      await p.check('#k-inv'); const v = [await light(...L), await light(...R)]; check('invert swaps the sides', v[0] > g[0] + 10 && v[1] < r0 - 15, v);
+      await p.locator('#mlist li').nth(1).getByText('Hide').click(); is('a hidden mask does nothing', [await light(...L), await light(...R)], [l0, r0]);
+      await add('radial'); await slide('m-exposure', 2); await drag([.85, .5], [.95, .65]); const c = [await light(...L), await light(...R)]; check('radial gradient lights its middle only', c[0] === l0 && c[1] > r0 + 15, c); await shot('radial');
+      await p.locator('#mlist li').nth(2).getByText('Delete').click(); is('delete removes it', [await masks(), await light(...R)], [2, r0]);
+      await add('bright'); await slide('m-exposure', -1); await add('dark'); await slide('m-exposure', 1); check('bright and dark areas change the picture', (await light(...L)) !== l0 || (await light(...R)) !== r0, 'no change');
+      while (await masks() < 8) await add('radial'); is('stops at eight masks', await p.locator('[data-add="brush"]').isDisabled(), true); await p.click('#reset'); is('reset removes them all', [await masks(), await light(...L)], [0, l0]);
+      const b = await p.locator('#cv').boundingBox(); await p.mouse.move(b.x + b.width * .15, b.y + b.height * .5); for (let i = 0; i < 6; i++) await p.mouse.wheel(0, -100); await settle(); check('the wheel zooms in', parseInt(await p.textContent('#zfit')) > 60, await p.textContent('#zfit'));
+      await add('brush'); await slide('b-size', 12); await slide('m-exposure', 2); const z = await p.locator('#cv').boundingBox(), m = [(b.x + b.width * .15 - z.x) / z.width, (b.y + b.height * .5 - z.y) / z.height]; await drag(m, [m[0] + .01, m[1]]); await p.click('#zfit'); await settle();
+      check('paint lands under the mouse when zoomed in', await light(...L) > l0 + 15 && await light(...R) === r0, [l0, await light(...L), await light(...R)]);
+      const e0 = await light(...R); await slide('dehaze', 60); check('dehaze changes the picture', await light(...R) !== e0, e0); await slide('dehaze', 0); await slide('noise', 60); check('noise reduction keeps the brightness', Math.abs(await light(...R) - r0) < 6, [r0, await light(...R)]); await slide('noise', 0);
+      const f = path.join(T, 'm.jpg'), red = await p.evaluate(() => { document.getElementById('k-show').click(); return document.getElementById('k-show').checked; }); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, f); await menu('File', 'Save'); await until(() => note.textContent === 'Saved');
+      const px = await p.evaluate(async b64 => { const i = new Image(); i.src = 'data:image/jpeg;base64,' + b64; await i.decode(); const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.drawImage(i, i.width * .15, i.height * .5, 8, 8, 0, 0, 1, 1); return [...g.getImageData(0, 0, 1, 1).data].slice(0, 3); }, fs.readFileSync(f).toString('base64')); check('the saved photo has the edit but not the red', red && px[0] - px[1] < 60 && px[0] + px[1] + px[2] > (l0 + 15) * 3, [red, px]);
+      srv.mode = 'mask'; const t0 = await light(.85, .06), low = await light(.85, .9); await say('darken the sky'); check('the assistant adds a mask', await answered('^Darker sky.*Top: exposure'), await lastMsg()); check('and it darkens the top', await light(.85, .06) < t0 - 10, [t0, await light(.85, .06)]); is('and leaves the rest of the photo alone', await light(.85, .9), low); is('in the list', await masks(), 2); await say('make the sky darker again'); await until(() => send.textContent === 'Send'); await settle(); is('asking again reuses that mask', await masks(), 2);
+      await p.locator('#mlist .pick').first().click(); await settle(); if (await p.locator('#mopt').isVisible()) await p.uncheck('#k-show');
+      const keep = await light(...L); await p.waitForTimeout(500); await a.close(); await launch(); const back = [await masks(), await light(...L)]; check('after restart: the masks', back[0] === 2 && Math.abs(back[1] - keep) < 3, [keep, ...back]);
+    },
+    async outline() {
+      await launch(true); await plain(); const B = [.47, .6], O = [.15, .5], N = [.40, .4], b0 = await light(...B), o0 = await light(...O), n0 = await light(...N); p.setDefaultTimeout(60000);
+      const t = Date.now(); await add('subject'); check('finds the subject', await until(() => document.querySelectorAll('#mlist li').length === 1), await p.textContent('#note')); console.log(`     [outline] took ${((Date.now() - t) / 1000).toFixed(1)} s, the first time`); await shot('subject-red');
+      await slide('m-exposure', 1.5); const b1 = await light(...B); check('brightens the bird and not its surroundings', b1 > b0 + 15 && await light(...O) === o0 && Math.abs(await light(...N) - n0) < 3, [b0, b1, o0, await light(...O), n0, await light(...N)]); await shot('subject');
+      await p.locator('#mlist li').first().getByText('Delete').click(); await add('background'); await until(() => document.querySelectorAll('#mlist li').length === 1); await slide('m-exposure', -1.5); check('background is the opposite', Math.abs(await light(...B) - b0) < 3 && await light(...O) < o0 - 15, [b0, await light(...B), o0, await light(...O)]);
+      await p.click('#reset'); await p.click('[data-g^="Subject"] summary'); await p.click('#cut'); check('exact outline replaces the oval', await until(() => document.getElementById('l-areaX').hidden), 'oval still shown'); await slide('bgBlur', 80); await slide('bgExposure', -1); const w = await light(...O); check('background sliders follow the outline', Math.abs(await light(...B) - b0) < 3 && w < o0 - 10, [b0, await light(...B), o0, w]); await shot('cut');
+      await p.waitForTimeout(500); await a.close(); await launch(); check('after restart: the outline is remembered', await until(() => true) && (await p.waitForTimeout(800), Math.abs(await light(...B) - b0) < 3 && Math.abs(await light(...O) - w) < 3), [b0, await light(...B), w, await light(...O)]);
+    },
     async assistant() {
       await launch(); const start = await p.inputValue('#temp'), cool = await warmth();
       srv.models = []; await say('warmer'); check('without a model it opens the panel', await until(() => aibox.open && !aiget.hidden), await p.textContent('#aisay'));
@@ -52,7 +93,7 @@ async function part(name, exe) {
       check('download finishes', await until(() => /^Ready/.test(aisay.textContent)), await p.textContent('#aisay')); is('it downloaded the right model', srv.models, ['qwen3.5:9b']); await p.click('#aino');
       await say('warmer please'); check('reply is shown', await answered('^Warmer now'), await lastMsg());
       is('slider moved', await p.inputValue('#temp'), '35'); is('the oval is placed on the subject', await p.evaluate(() => ['areaX', 'areaY', 'areaW', 'areaH'].map(k => document.getElementById(k).value)), ['50', '55', '23', '77']); const warm = await warmth(); check('the picture itself got warmer', warm > cool + 5, [cool, warm]);
-      const b = srv.last.body, m = b.messages; is('model', [srv.last.url, b.model], ['/api/chat', 'qwen3.5:9b']);
+      const b = srv.last.body, m = b.messages; is('model', [srv.last.url, b.model], ['/api/chat', 'qwen3.5:9b']); is('masks are not offered unless a place is named', 'masks' in b.format.properties, false);
       is('rules first, your request last with two pictures', [m[0].role, m.at(-1).role, m.at(-1).images.map(x => Buffer.from(x, 'base64').subarray(0, 2).toString('hex'))], ['system', 'user', ['ffd8', 'ffd8']]);
       await p.locator('#temp').focus(); await menu('Edit', 'Undo'); check('menu Undo', await until(v => temp.value === v, start), await p.inputValue('#temp'));
       await menu('Edit', 'Redo'); check('menu Redo', await until(() => temp.value === '35'), await p.inputValue('#temp'));
@@ -86,9 +127,9 @@ async function part(name, exe) {
   process.exit(bad ? 1 : 0);
 }
 
-const args = process.argv.slice(2), i = args.indexOf('--part'), exe = args.find((x, n) => /\.exe$/i.test(x) && n !== i + 1);
+const i = args.indexOf('--part'), exe = args.find((x, n) => /\.exe$/i.test(x) && n !== i + 1);
 if (i >= 0) part(args[i + 1], exe);
-else Promise.all(['assistant', 'files', 'restart'].map(n => new Promise(done => {
+else Promise.all(['assistant', 'files', 'restart', 'masks', 'outline'].map(n => new Promise(done => {
   const c = spawn(process.execPath, [__filename, '--part', n, ...args], { stdio: 'inherit' }), t = setTimeout(() => { console.log(`FAIL [${n}] took longer than 90 seconds`); c.kill(); }, 90000);
   c.on('exit', code => { clearTimeout(t); done(code === 0); });
 }))).then(r => { const ok = r.every(Boolean); console.log(ok ? '\nALL PARTS PASSED' : '\nSOMETHING FAILED'); process.exit(ok ? 0 : 1); });

@@ -1,5 +1,5 @@
 // The native side: window, menus, saving files and the assistant, which is an AI model run on this computer by Ollama.
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, nativeTheme, net, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, nativeTheme, net, shell, utilityProcess } = require('electron');
 const fs = require('fs/promises'), { existsSync, cpSync } = require('fs'), path = require('path'), { pathToFileURL } = require('url'), { spawn, spawnSync } = require('child_process');
 
 const PAGE = path.join(__dirname, 'page');
@@ -68,6 +68,22 @@ handle('ai:status', status);
 handle('ai:download', () => { download(); });
 handle('ai:page', () => shell.openExternal(OLLAMA_PAGE));
 
+/* ---- finding the outline of the subject, in a helper process of its own ---- */
+const CUTTER = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'models', 'birefnet-lite-fp16.onnx');
+let helper = null, jobs = new Map(), jobId = 0, rest = 0;
+const stopHelper = () => { helper?.kill(); helper = null; };
+function outline(rgba) {
+  clearTimeout(rest);
+  if (!helper) {
+    const h = helper = utilityProcess.fork(path.join(__dirname, 'cutout.js'), [CUTTER], { serviceName: 'LazyRoom outline', stdio: 'ignore' });
+    h.on('message', m => { const j = jobs.get(m.id); if (!j) return; jobs.delete(m.id); m.error ? j.no(Error(m.error)) : j.ok(m.mask); if (!jobs.size) rest = setTimeout(stopHelper, 90000); }); // gives the graphics memory back when it is not needed
+    h.on('exit', () => { if (helper === h) helper = null; for (const j of jobs.values()) j.no(Error('helper stopped')); jobs.clear(); });
+  }
+  return new Promise((ok, no) => { const id = ++jobId; jobs.set(id, { ok, no }); helper.postMessage({ id, rgba }); });
+}
+handle('cutout:has', () => !process.env.PA_NO_CUTOUT && existsSync(CUTTER));
+handle('cutout:find', async rgba => { if (!(rgba?.length === 1024 * 1024 * 4)) throw fail('failed'); return outline(Uint8Array.from(rgba)); });
+
 /* ---- asking the assistant ---- */
 const running = new Map();
 // Extra help for a model of this size: it names where the subject is first, and gets a few worked examples of good practice.
@@ -78,10 +94,17 @@ Good practice:
 - For a crop shape always set cropRatio (Instagram 0.8, square 1, wide 1.7778) together with cropSize, and put cropX and cropY on the middle of the subject. Use a cropSize of 90 to 100 when the subject is tall or large, so none of it is cut off.
 - A starting edit uses 5 to 9 settings, chosen by looking at the light in the photo: highlights, shadows, whites, blacks, contrast, temp, vibrance, sharpen, and a slightly calmer background.
 - If an area is too bright, lower highlights and whites.
+- For hazy or misty photos use dehaze 15 to 40. For grainy photos use noise 20 to 50.
 - If something is impossible, such as removing an object, say so and leave "changes" empty.
 - A question about how something works gets an answer in "reply" and empty "changes". Only change the photo when asked to.
 - A wide crop cuts off a tall subject. Say so if that happens.
 In "reply", mention only what you really changed.`;
+// Masks are only offered when the request names a place, or the photo already has some. Otherwise this model uses them where nobody asked.
+const MASKS = `
+- "masks" changes one part of the photo only. Use it when the request names a place: top (such as the sky), bottom, left, right, bright areas or dark areas. Example for "darken the sky": masks [{"where":"top","changes":[{"setting":"exposure","value":-0.7}]}] with "changes" empty. More examples: "make the sky darker" uses top, "warm up the left side" uses left with temp 25. Never use the bg or subj settings for such a request. When no place is named, leave "masks" empty. To take a mask away, give its settings as 0.`;
+const PLACE = new RegExp(['\\b(top|bottom|sky|skies|upper|corner|left-hand|right-hand)\\b', '\\blower (part|half|side|area|third|edge)', '\\b(on|at|to|in|from) the (left|right)\\b', '\\b(left|right) (side|half|part|area|third|edge)', '\\b(dark|darker|darkest|bright|brighter|brightest|light|lighter) (areas?|parts?|spots?|bits?)\\b',
+  'ουραν', '(πάνω|επάνω|κάτω|αριστερ|δεξι)', '(σκοτειν|σκούρ|φωτειν)\\S* (σημεία|μέρη|περιοχ)'].join('|'), 'iu');
+const MASK_FORMAT = { type: 'array', maxItems: 2, items: { type: 'object', required: ['where', 'changes'], properties: { where: { type: 'string', enum: ['top', 'bottom', 'left', 'right', 'bright areas', 'dark areas'] }, changes: { type: 'array', maxItems: 6, items: { type: 'object', required: ['setting', 'value'], properties: { setting: { type: 'string', enum: ['exposure', 'contrast', 'highlights', 'shadows', 'temp', 'tint', 'saturation', 'clarity', 'sharpen', 'dehaze', 'blur'] }, value: { type: 'number' } } } } } } };
 // Left to itself the model sometimes answers English in another language, so it is told which one to use.
 function language(text) {
   const ask = text.slice(text.lastIndexOf('\nRequest: ') + 10);
@@ -98,21 +121,25 @@ handle('ask', async ({ id, rules, turns, images, settings }) => {
   if ((await status()).state !== 'ready') throw fail('not_ready');
   const messages = turns.map(t => ({ role: t.role === 'assistant' ? 'assistant' : 'user', content: String(t.content) }));
   while (messages[0]?.role === 'assistant') messages.shift();
-  const last = messages.at(-1);
+  const last = messages.at(-1), place1 = PLACE.test(last.content.slice(last.content.lastIndexOf('\nRequest: ') + 10)), masked = place1 || last.content.includes('\nMasks already on the photo: ');
   last.content += `\n(Write "reply" in ${language(last.content)}.)`;
   last.images = images.map(b => Buffer.from(b).toString('base64'));
   const ctl = new AbortController(); running.set(id, ctl);
   try {
-    const res = await api('/api/chat', { model: MODEL, stream: false, think: false, keep_alive: '10m', options: SETUP, messages: [{ role: 'system', content: String(rules) + GUIDE }, ...messages],
-      format: { type: 'object', required: ['subject', 'changes', 'reply'], properties: {
+    const res = await api('/api/chat', { model: MODEL, stream: false, think: false, keep_alive: '10m', options: SETUP, messages: [{ role: 'system', content: String(rules) + GUIDE + (masked ? MASKS : '') }, ...messages],
+      format: { type: 'object', required: ['subject', ...(masked ? ['masks'] : []), 'changes', 'reply'], properties: {
         subject: { type: 'object', required: ['left', 'top', 'right', 'bottom'], properties: { left: { type: 'number' }, top: { type: 'number' }, right: { type: 'number' }, bottom: { type: 'number' } } },
+        ...(place1 ? { masks: MASK_FORMAT } : {}),
         changes: { type: 'array', maxItems: 30, items: { type: 'object', required: ['setting', 'value'], properties: { setting: { type: 'string', enum: settings.map(String) }, value: { type: 'number' } } } },
+        ...(masked && !place1 ? { masks: MASK_FORMAT } : {}),
         reply: { type: 'string' } } }
     }, AbortSignal.any([ctl.signal, AbortSignal.timeout(180000)]));
     const r = await res.json();
     if (!res.ok) throw fail(res.status === 404 ? 'not_ready' : /memory|resource/i.test(r.error) ? 'no_memory' : 'failed');
     const out = JSON.parse(r.message.content);
-    return { reply: out.reply, changes: place(out) };
+    if (place1 && out.masks?.length) { const inMask = new Set(out.masks.flatMap(m => m.changes.map(x => x.setting))); out.changes = out.changes.filter(x => !/^(subj|bg|area)[A-Z]/.test(x.setting) && !inMask.has(x.setting)); } // a request about one place must not change the rest too
+    const changes = place(out), masks = (out.masks || []).map(m => ({ where: m.where, a: Object.fromEntries(m.changes.map(x => [x.setting, x.value])) }));
+    return { reply: out.reply, changes, masks, cut: Object.keys(changes).some(k => /^(subj|bg)[A-Z]/.test(k) && changes[k] !== 0) };
   } finally { running.delete(id); }
 });
 handle('ask:stop', id => { running.get(id)?.abort(); });
