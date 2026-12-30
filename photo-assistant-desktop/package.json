@@ -12,9 +12,6 @@
   "keywords": [],
   "author": "Photo Editing Assistant",
   "license": "ISC",
-  "dependencies": {
-    "@anthropic-ai/sdk": "^1.25.0"
-  },
   "devDependencies": {
     "@fontsource/ibm-plex-sans": "^6.0.1",
     "electron": "^45.8.3",

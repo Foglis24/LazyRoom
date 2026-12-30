@@ -3,9 +3,10 @@
 const un = async p => { const r = await p; if (r.error) throw { code: r.error }; return r.value; };
 let n = 0;
 const sample = async () => { throw { code: 'failed' }; };
-sample.limits = async () => { if (!(await un(native.hasKey()))) { setTimeout(() => document.getElementById('keys').click()); throw { code: 'no_key' }; } return { images: { maxCount: 2 } }; };
+const need = async () => { if ((await un(native.status())).state !== 'ready') { setTimeout(() => document.getElementById('ai').click()); throw { code: 'not_ready' }; } };
+sample.limits = async () => { await need(); return { images: { maxCount: 2 } }; };
 sample.json = async (input, o) => {
-  if (!(await un(native.hasKey()))) throw { code: 'no_key' };
+  await need();
   const id = ++n, stop = () => native.stop(id);
   if (o.signal.aborted) throw { code: 'cancelled' };
   o.signal.addEventListener('abort', stop);
@@ -19,14 +20,14 @@ const tts = { speak: text => new Promise((ok, no) => { speechSynthesis.cancel();
 const downloads = { save: async f => un(native.save(f.filename, await f.data.arrayBuffer())) };
 window.claude = { use: async k => ({ sample, tts, downloads })[k] || null };
 addEventListener('DOMContentLoaded', () => {
-  const $ = i => document.getElementById(i), d = $('keybox'), say = t => $('keysay').textContent = t;
-  const WHY = { bad_key: 'Claude did not accept this key. Check that you copied all of it; it starts with sk-ant-.', offline: 'Could not reach Claude. Check your internet connection.', no_vault: 'This computer cannot store the key safely, so it was not saved.' };
-  const state = async () => { const has = await un(native.hasKey()).catch(() => false); $('keyoff').hidden = !has; say(has ? 'A key is saved on this computer.' : ''); };
-  $('keys').onclick = () => { if (!d.open) { $('key').value = ''; state(); d.showModal(); } };
-  $('keyget').onclick = () => native.keyPage(); $('keyno').onclick = () => d.close();
-  $('keyoff').onclick = async () => { await native.clearKey(); state(); };
-  $('keyform').onsubmit = async e => { e.preventDefault(); say('Checking…'); $('keyok').disabled = true;
-    try { await un(native.setKey($('key').value)); $('key').value = ''; d.close(); $('note').textContent = 'Claude is connected.'; } catch (x) { say(WHY[x.code] || 'That did not work. Please try again.'); } $('keyok').disabled = false; };
+  const $ = i => document.getElementById(i), d = $('aibox'); let timer = 0;
+  const TEXT = { ready: 'Ready. It runs on this computer, so your photos stay here and it works without internet.', no_app: 'The assistant needs Ollama, a free program that runs AI on your computer. Install it, then open this window again.', no_model: 'The assistant needs a one-time download of about 7 GB. After that it works without internet.' };
+  const look = async () => { clearTimeout(timer); const s = await un(native.status()).catch(() => ({ state: 'no_app' }));
+    $('aisay').textContent = s.state === 'downloading' ? `Downloading, ${s.percent}% done. You can keep editing with the sliders.` : (s.failed ? 'The download stopped. Check your internet connection and try again. ' : '') + TEXT[s.state];
+    $('aibar').hidden = s.state !== 'downloading'; $('aibar').value = s.percent || 0; $('aiget').hidden = s.state !== 'no_model'; $('aiapp').hidden = s.state !== 'no_app';
+    if (d.open) timer = setTimeout(look, 1000); };
+  $('ai').onclick = () => { if (!d.open) { $('aisay').textContent = 'Checking…'; $('aibar').hidden = $('aiget').hidden = $('aiapp').hidden = true; d.showModal(); look(); } };
+  $('aiget').onclick = async () => { await native.download(); look(); }; $('aiapp').onclick = () => native.aiPage(); $('aino').onclick = () => d.close(); d.onclose = () => clearTimeout(timer);
   // Windows and macOS have dictation built in; it types straight into the box
   $('mic').hidden = false; $('mic').onclick = () => { $('box').focus(); $('note').textContent = native.mac ? 'Now start Dictation: press the microphone key, or choose Edit › Start Dictation.' : 'Now press Windows + H and speak. Your words appear in the box.'; };
 });
