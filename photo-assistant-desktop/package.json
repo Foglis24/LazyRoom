@@ -4,21 +4,48 @@
   "description": "Edit photos by talking to Claude",
   "main": "main.js",
   "scripts": {
-    "test": "xvfb-run -a node test/run.js test",
+    "test": "node build-page.js && node test/run.js",
     "page": "node build-page.js",
     "start": "node build-page.js && electron .",
-    "windows": "node build-page.js && electron-packager . --platform=win32 --arch=x64 --icon=icon.ico --out=dist --overwrite --asar --ignore=^/dist --ignore=^/test --ignore=[.]zip"
+    "installer": "node build-page.js && electron-builder --win nsis --x64 --publish never"
   },
   "keywords": [],
-  "author": "",
+  "author": "Photo Editing Assistant",
   "license": "ISC",
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0"
   },
   "devDependencies": {
-    "@electron/packager": "^20.3.1",
     "@fontsource/fredoka": "^6.0.0",
-    "electron": "^45.8.3"
+    "electron": "^45.8.3",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
   },
-  "productName": "Photo Editing Assistant"
+  "productName": "Photo Editing Assistant",
+  "build": {
+    "appId": "local.photo-editing-assistant",
+    "productName": "Photo Editing Assistant",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "icon.png",
+      "page/**/*"
+    ],
+    "win": {
+      "icon": "icon.ico",
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": "always",
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Photo-Editing-Assistant-Setup-${version}.${ext}"
+    }
+  }
 }

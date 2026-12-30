@@ -8,6 +8,7 @@ const KEY_PAGE = 'https://platform.claude.com/settings/keys';
 const CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 let win, client;
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
+if (process.platform === 'win32') app.setAppUserModelId('local.photo-editing-assistant'); // same id as the installed shortcuts, so Windows groups them
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
