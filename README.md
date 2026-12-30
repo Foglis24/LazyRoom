@@ -7,7 +7,7 @@ A photo editor for Windows and Linux that you talk to. Say what you want, such a
 ## What it does
 
 - **Edits by request.** Type what you want, or on Windows dictate it with Windows + H. It tells you what it changed.
-- **Leaves you in control.** Every change is a normal slider you can move, undo or reset.
+- **Leaves you in control.** Every change is a normal slider you can move or reset. The arrows at the top left go back and forward through your changes, like in a browser.
 - **Covers the basics.** Light, colour, crop, sharpening, dehaze, noise reduction, vignette, a histogram and a mixer for single colours.
 - **Finds the exact outline of the subject.** The background can go darker, calmer or blurrier without touching the bird.
 - **Compares before and after.** Press **Compare** and drag the line across the photo: the original is on the left, your edit on the right.
@@ -41,10 +41,10 @@ The installer is not signed, so Windows may show "Windows protected your PC". Ch
 
 ## Install on Arch Linux
 
-1. Download `LazyRoom-1.5.0-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
+1. Download `LazyRoom-1.5.1-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
 2. Open a terminal and run:
    ```
-   sudo pacman -U ~/Downloads/LazyRoom-1.5.0-x86_64.pkg.tar.xz
+   sudo pacman -U ~/Downloads/LazyRoom-1.5.1-x86_64.pkg.tar.xz
    ```
 3. Open **LazyRoom** from the application menu, click **Assistant**, then **Download**.
 
@@ -72,7 +72,7 @@ Installing a newer version keeps everything. Uninstalling on Windows removes the
 
 ## Limits
 
-- The AI makes mistakes, and sometimes describes an edit wrongly. Check the photo; **Undo** always works.
+- The AI makes mistakes, and sometimes describes an edit wrongly. Check the photo; the back arrow always works.
 - It cannot remove objects or retouch.
 - The outline can miss fine details, or pick the wrong subject in a busy photo. **Paint** and **Erase** on the mask fix that.
 - When you ask for "the sky", the assistant uses a soft gradient from the top. It does not find the real edge of the sky.

@@ -1,6 +1,6 @@
 {
   "name": "lazyroom",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Edit photos by saying what you want, with AI that runs on your own PC",
   "main": "main.js",
   "scripts": {

@@ -25,7 +25,7 @@ header{grid-area:top;display:flex;flex-wrap:wrap;align-items:center;gap:4px;padd
 header button:not(.main,[aria-pressed=true]){background:none;box-shadow:none;color:var(--dim)}
 header button:not(.main,[aria-pressed=true],:disabled):hover{background:var(--raised);color:var(--text)}
 #chats{margin-left:-12px}#save{margin-left:8px;padding:0 16px}
-h1{font-size:14px;font-weight:500;margin:0 auto 0 4px}
+h1{font-size:14px;font-weight:500;margin:0 8px 0 4px}#undo,#redo{display:grid;place-items:center;width:36px;padding:0}#redo{margin-right:auto}
 
 /* photo */
 #photo{grid-area:photo;position:relative;display:grid;grid-template:minmax(0,1fr) auto/minmax(0,1fr);gap:16px;overflow:hidden;padding:24px 24px 16px;touch-action:none}
@@ -118,8 +118,8 @@ nav{display:none}
 </style></head>
 <body data-tab="chat">
 <header><button id="chats" aria-expanded="false" aria-controls="side">Chats</button><h1>LazyRoom</h1>
+<button id="undo" aria-label="Undo" title="Back one change (Alt + ←)"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16.5 10h-13M9 4.5 3.5 10 9 15.5"/></svg></button><button id="redo" aria-label="Redo" title="Forward one change (Alt + →)"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10h13M11 4.5l5.5 5.5-5.5 5.5"/></svg></button>
 <button id="open">Open photo</button><input id="file" type="file" accept="image/*,.cr2,.cr3,.crw,.nef,.nrw,.arw,.srf,.sr2,.raf,.orf,.rw2,.rwl,.dng,.pef,.srw,.3fr,.fff,.iiq,.x3f,.erf,.mrw,.raw" hidden>
-<button id="undo">Undo</button><button id="redo">Redo</button>
 <button id="before" aria-pressed="false" title="Show the original photo; click again for your edit">Before</button>
 <button id="compare" aria-pressed="false" title="Drag a line across the photo: the original on the left, your edit on the right">Compare</button>
 <button id="install" hidden>Install app</button>
@@ -358,7 +358,8 @@ $('adj').addEventListener('input',e=>{if(e.target.id=='mask'){showArea=e.target.
 $('adj').addEventListener('change',e=>INFO[e.target.id]&&commit());
 $('adj').addEventListener('dblclick',e=>{const k=e.target.closest('.s')?.id.slice(2);if(k){S[k]=DEF[k];commit()}});
 $('undo').onclick=()=>at&&go(at-1);$('redo').onclick=()=>at<hist.length-1&&go(at+1);$('reset').onclick=()=>{S={...DEF};commit()};
-addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='z'&&e.target!==$('box')){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}});
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()=='z'&&e.target!==$('box')){e.preventDefault();$(e.shiftKey?'redo':'undo').click()}
+ if(e.altKey&&!e.ctrlKey&&!e.shiftKey&&/^Arrow(Left|Right)$/.test(e.key)&&!/^(textarea|input)$/i.test(e.target.tagName=='INPUT'&&e.target.type=='range'?'':e.target.tagName)){e.preventDefault();$(e.key=='ArrowLeft'?'undo':'redo').click()}});
 const bf=v=>{before=v;$('before').setAttribute('aria-pressed',v);paint()};$('before').onclick=()=>bf(!before);
 const setCmp=v=>{cmp=v&&Math.min(.999,Math.max(.001,v));$('compare').setAttribute('aria-pressed',!!v);if(before)bf(false);paint()};$('compare').onclick=()=>setCmp(cmp?0:.5);
 $('bar').onpointerdown=e=>{if(e.button)return;e.preventDefault();$('bar').focus({focusVisible:false});$('bar').setPointerCapture(e.pointerId)};$('bar').onpointermove=e=>{if(!$('bar').hasPointerCapture(e.pointerId))return;const r=cv.getBoundingClientRect();setCmp(Math.max(.001,(e.clientX-r.left)/r.width))};
