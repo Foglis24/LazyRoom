@@ -1,5 +1,5 @@
 // Turns the web version of the editor into the page this program shows.
-const fs = require('fs'), path = require('path'), W = path.join(__dirname, '..', 'photo-assistant'), P = path.join(__dirname, 'page');
+const fs = require('fs'), path = require('path'), W = path.join(__dirname, '..', 'editor'), P = path.join(__dirname, 'page');
 let s = fs.readFileSync(path.join(W, 'index.html'), 'utf8');
 const r = (a, b) => { if (s.split(a).length !== 2) throw Error('Expected exactly one: ' + a.slice(0, 60)); s = s.replace(a, () => b); };
 r(s.match(/<link rel="stylesheet" href="https:\/\/fonts[^>]*>/)[0], '<link rel="stylesheet" href="fonts.css">\n<script src="shim.js"></script>');

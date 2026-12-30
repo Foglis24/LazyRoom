@@ -73,7 +73,7 @@ async function part(name, exe) {
     },
     async restart() {
       await launch(); is('starts with one chat', await p.locator('#list .pick').count(), 1);
-      await p.setInputFiles('#file', path.join(ROOT, '..', 'photo-assistant', 'sample.jpg')); check('own photo opens in a new chat', await until(() => document.querySelectorAll('#list .pick').length === 2 && !document.body.hasAttribute('data-empty')), await p.textContent('#note'));
+      await p.setInputFiles('#file', path.join(ROOT, '..', 'editor', 'sample.jpg')); check('own photo opens in a new chat', await until(() => document.querySelectorAll('#list .pick').length === 2 && !document.body.hasAttribute('data-empty')), await p.textContent('#note'));
       await say('warmer'); check('reply is shown', await answered('^Warmer now'), await lastMsg()); await p.waitForTimeout(500);
       await a.close(); await launch();
       is('after restart: both chats', await p.locator('#list .pick').count(), 2); is('after restart: the edit', await p.inputValue('#temp'), '35'); is('after restart: the photo', await p.evaluate(() => document.body.hasAttribute('data-empty')), false);

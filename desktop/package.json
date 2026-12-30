@@ -1,7 +1,7 @@
 {
-  "name": "photo-editing-assistant",
+  "name": "lazyroom",
   "version": "1.0.0",
-  "description": "Edit photos by talking to Claude",
+  "description": "Edit photos by saying what you want, with AI that runs on your own PC",
   "main": "main.js",
   "scripts": {
     "test": "node build-page.js && node test/run.js",
@@ -9,19 +9,17 @@
     "start": "node build-page.js && electron .",
     "installer": "node build-page.js && electron-builder --win nsis --x64 --publish never"
   },
-  "keywords": [],
-  "author": "Photo Editing Assistant",
-  "license": "ISC",
+  "author": "LazyRoom",
   "devDependencies": {
     "@fontsource/ibm-plex-sans": "^6.0.1",
     "electron": "^45.8.3",
     "electron-builder": "^26.18.0",
     "playwright-core": "^1.66.1"
   },
-  "productName": "Photo Editing Assistant",
+  "productName": "LazyRoom",
   "build": {
-    "appId": "local.photo-editing-assistant",
-    "productName": "Photo Editing Assistant",
+    "appId": "local.lazyroom",
+    "productName": "LazyRoom",
     "directories": {
       "output": "dist"
     },
@@ -42,7 +40,8 @@
       "createStartMenuShortcut": true,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "Photo-Editing-Assistant-Setup-${version}.${ext}"
+      "artifactName": "LazyRoom-Setup-${version}.${ext}"
     }
-  }
+  },
+  "private": true
 }

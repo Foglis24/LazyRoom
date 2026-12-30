@@ -1,6 +1,6 @@
 // The native side: window, menus, saving files and the assistant, which is an AI model run on this computer by Ollama.
 const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, nativeTheme, net, shell } = require('electron');
-const fs = require('fs/promises'), path = require('path'), { pathToFileURL } = require('url'), { spawn, spawnSync } = require('child_process');
+const fs = require('fs/promises'), { existsSync, cpSync } = require('fs'), path = require('path'), { pathToFileURL } = require('url'), { spawn, spawnSync } = require('child_process');
 
 const PAGE = path.join(__dirname, 'page');
 const MODEL = process.env.PA_AI_MODEL || 'qwen3.5:9b', AI = 'http://127.0.0.1:' + (Number(process.env.PA_AI_PORT) || 11434); // the photo only ever goes to this computer
@@ -8,8 +8,12 @@ const OLLAMA_PAGE = 'https://ollama.com/download';
 const CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 let win;
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-if (process.platform === 'win32') app.setAppUserModelId('local.photo-editing-assistant'); // same id as the installed shortcuts, so Windows groups them
+if (process.platform === 'win32') app.setAppUserModelId('local.lazyroom'); // same id as the installed shortcuts, so Windows groups them
 if (!app.requestSingleInstanceLock()) app.quit();
+// This program used to be called Photo Editing Assistant: bring its chats and photos along, once. The old folder is left as it was.
+const OLD = path.join(app.getPath('appData'), 'Photo Editing Assistant'), DATA = app.getPath('userData');
+if (path.dirname(DATA) === path.dirname(OLD) && existsSync(path.join(OLD, 'Local Storage')) && !existsSync(path.join(DATA, 'Local Storage')))
+  try { for (const d of ['IndexedDB', 'Local Storage']) if (existsSync(path.join(OLD, d))) cpSync(path.join(OLD, d), path.join(DATA, d), { recursive: true }); } catch (e) { console.error('old chats', e.message); }
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
 /* ---- starting Ollama and getting the model ---- */
@@ -141,7 +145,7 @@ function menus() {
     { role: 'windowMenu' }]));
 }
 function open() {
-  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 640, backgroundColor: '#0f0f10', show: false, title: 'Photo Editing Assistant', icon: path.join(__dirname, 'icon.png'),
+  win = new BrowserWindow({ width: 1440, height: 900, minWidth: 420, minHeight: 640, backgroundColor: '#0f0f10', show: false, title: 'LazyRoom', icon: path.join(__dirname, 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true, nodeIntegration: false } });
   win.once('ready-to-show', () => win.show());
   win.on('closed', () => { win = null; });
