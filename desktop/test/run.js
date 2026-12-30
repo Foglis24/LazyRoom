@@ -1,36 +1,36 @@
-// Drives the real program against a pretend Ollama server. No AI model and no internet are needed.
+// Drives the real program against a pretend llama.cpp engine. The AI model and the internet are not needed.
 //   npm test                     tests the source
 //   npm test -- "C:\...\X.exe"   tests a built program instead
 // The parts share nothing (own server, own data folder), so they run at the same time.
 // On Linux without a screen, run it as: xvfb-run -a npm test
 const { _electron } = require('playwright-core'), { spawn } = require('child_process');
-const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
+const http = require('http'), crypto = require('crypto'), fs = require('fs'), os = require('os'), path = require('path');
 const args = process.argv.slice(2), ROOT = path.join(__dirname, '..'), linux = process.platform === 'linux';
 
+const FAKE = ['a', 'b'].map(name => { const data = Buffer.alloc(3e6, name); return { name, data, size: data.length, sha: crypto.createHash('sha256').update(data).digest('hex') }; });
 function server() {
-  const s = { mode: 'ok', last: null, models: ['qwen3.5:9b'] };
+  const s = { mode: 'ok', last: null, ranges: [], spoil: false };
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d).on('end', async () => {
     const send = (code, o) => { r.statusCode = code; r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(o)); };
-    if (q.url === '/api/version') return send(200, { version: 'test' });
-    if (q.url === '/api/tags') return send(200, { models: s.models.map(name => ({ name })) });
-    if (q.url === '/api/generate') return send(200, { done: true });
-    if (q.url === '/api/pull') { const m = JSON.parse(b).model; for (const completed of [10, 60, 100]) { r.write(JSON.stringify({ status: 'pulling', digest: 'a', total: 100, completed }) + '\n'); await new Promise(ok => setTimeout(ok, 900)); } s.models.push(m); return r.end('{"status":"success"}\n'); }
+    const f = FAKE.find(f => q.url === '/' + f.name);
+    if (f) { const from = Number(q.headers.range?.match(/\d+/)[0] || 0); s.ranges.push(f.name + from); let data = f.data.subarray(from); if (s.spoil) { s.spoil = false; data = Buffer.alloc(data.length, 'x'); }
+      r.writeHead(from ? 206 : 200, { 'content-length': data.length }); r.write(data.subarray(0, 1e6)); await new Promise(ok => setTimeout(ok, 1200)); if (f.name === 'a' && !from && s.cut) { s.cut = false; return r.destroy(); } return r.end(data.subarray(1e6)); }
     s.last = { url: q.url, body: JSON.parse(b) };
     if (s.mode === 'slow') return;
-    if (s.mode === 'memory') return send(500, { error: 'model requires more system memory than is available' });
-    if (s.mode === 'junk') return send(200, { message: { role: 'assistant', content: '{"reply":"cut o' } });
-    if (s.mode === 'mask') return send(200, { message: { role: 'assistant', content: JSON.stringify({ subject: { left: 40, top: 20, right: 60, bottom: 90 }, changes: [{ setting: 'exposure', value: -1 }, { setting: 'bgExposure', value: -1 }], masks: [{ where: 'top', changes: [{ setting: 'exposure', value: -1.5 }] }], reply: 'Darker sky.' }) } });
-    send(200, { message: { role: 'assistant', content: JSON.stringify({ subject: { left: 400, top: 200, right: 600, bottom: 900 }, changes: [{ setting: 'temp', value: 35 }, { setting: 'bgBlur', value: 20 }], reply: 'Warmer now.' }) } });
+    if (s.mode === 'memory') return send(500, { error: { message: 'failed to allocate memory' } });
+    if (s.mode === 'junk') return send(200, { choices: [{ message: { role: 'assistant', content: '{"reply":"cut o' } }] });
+    if (s.mode === 'mask') return send(200, { choices: [{ message: { role: 'assistant', content: JSON.stringify({ subject: { left: 40, top: 20, right: 60, bottom: 90 }, changes: [{ setting: 'exposure', value: -1 }, { setting: 'bgExposure', value: -1 }], masks: [{ where: 'top', changes: [{ setting: 'exposure', value: -1.5 }] }], reply: 'Darker sky.' }) } }] });
+    send(200, { choices: [{ message: { role: 'assistant', content: JSON.stringify({ subject: { left: 400, top: 200, right: 600, bottom: 900 }, changes: [{ setting: 'temp', value: 35 }, { setting: 'bgBlur', value: 20 }], reply: 'Warmer now.' }) } }] });
   }); });
   return new Promise(ok => srv.listen(0, '127.0.0.1', () => ok(Object.assign(s, { port: srv.address().port, close: () => { srv.close(); srv.closeAllConnections(); } }))));
 }
 
 async function part(name, exe) {
-  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-test-')), srv = await server(); let bad = 0, a, p;
+  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-test-')), M = path.join(T, 'ai'), srv = await server(); fs.mkdirSync(M); if (name !== 'assistant') for (const f of FAKE) fs.writeFileSync(path.join(M, f.name), f.data); let bad = 0, a, p;
   const check = (what, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} [${name}] ${what}${ok ? '' : ' - got: ' + JSON.stringify(got)}`); };
   const is = (what, got, want) => check(what, JSON.stringify(got) === JSON.stringify(want), got);
   const launch = async (outline = false) => { // the outline model is large, so only the part that tests it loads it
-    const env = { ...process.env, PA_AI_PORT: String(srv.port) }; if (outline) delete env.PA_NO_CUTOUT; else env.PA_NO_CUTOUT = '1'; delete env.ELECTRON_RUN_AS_NODE;
+    const env = { ...process.env, PA_AI_TEST: JSON.stringify({ port: srv.port, dir: M, files: FAKE.map(f => ({ name: f.name, size: f.size, sha: f.sha, url: 'http://127.0.0.1:' + srv.port + '/' + f.name })) }) }; if (outline) delete env.PA_NO_CUTOUT; else env.PA_NO_CUTOUT = '1'; delete env.ELECTRON_RUN_AS_NODE;
     a = await _electron.launch({ executablePath: exe || require('electron'), env, args: [
       ...(linux ? ['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), '--user-data-dir=' + T, ...(exe ? [] : [ROOT])] });
     is('uses the temporary data folder', path.resolve(await a.evaluate(({ app }) => app.getPath('userData'))).toLowerCase(), path.resolve(T).toLowerCase());
@@ -88,16 +88,18 @@ async function part(name, exe) {
     },
     async assistant() {
       await launch(); const start = await p.inputValue('#temp'), cool = await warmth();
-      srv.models = []; await say('warmer'); check('without a model it opens the panel', await until(() => aibox.open && !aiget.hidden), await p.textContent('#aisay'));
-      await p.click('#aiget'); check('download shows progress', await until(() => /Downloading, \d+%/.test(aisay.textContent) && !aibar.hidden), await p.textContent('#aisay'));
-      check('download finishes', await until(() => /^Ready/.test(aisay.textContent)), await p.textContent('#aisay')); is('it downloaded the right model', srv.models, ['qwen3.5:9b']); await p.click('#aino');
+      await say('warmer'); check('without a model it opens the panel', await until(() => aibox.open && !aiget.hidden), await p.textContent('#aisay'));
+      srv.spoil = true; await p.click('#aiget'); check('a damaged download is refused', await until(() => /^The download stopped/.test(aisay.textContent)) && fs.readdirSync(M).length === 0, [await p.textContent('#aisay'), fs.readdirSync(M)]);
+      srv.ranges.length = 0; srv.cut = true; await p.click('#aiget'); check('download shows progress', await until(() => /Downloading, \d+%/.test(aisay.textContent) && !aibar.hidden), await p.textContent('#aisay'));
+      check('download finishes', await until(() => /^Ready/.test(aisay.textContent)), await p.textContent('#aisay')); is('it carried on after a dropped connection', [srv.ranges[0], /^a[1-9]/.test(srv.ranges[1]), srv.ranges.at(-1)], ['a0', true, 'b0']); is('the files are complete', FAKE.map(f => fs.readFileSync(path.join(M, f.name)).equals(f.data)), [true, true]); await p.click('#aino');
       await say('warmer please'); check('reply is shown', await answered('^Warmer now'), await lastMsg());
       is('slider moved', await p.inputValue('#temp'), '35'); is('the oval is placed on the subject', await p.evaluate(() => ['areaX', 'areaY', 'areaW', 'areaH'].map(k => document.getElementById(k).value)), ['50', '55', '23', '77']); const warm = await warmth(); check('the picture itself got warmer', warm > cool + 5, [cool, warm]);
-      const b = srv.last.body, m = b.messages; is('model', [srv.last.url, b.model], ['/api/chat', 'qwen3.5:9b']); is('masks are not offered unless a place is named', 'masks' in b.format.properties, false);
-      is('rules first, your request last with two pictures', [m[0].role, m.at(-1).role, m.at(-1).images.map(x => Buffer.from(x, 'base64').subarray(0, 2).toString('hex'))], ['system', 'user', ['ffd8', 'ffd8']]);
+      const b = srv.last.body, m = b.messages; is('address', srv.last.url, '/v1/chat/completions'); is('masks are not offered unless a place is named', 'masks' in b.response_format.json_schema.schema.properties, false);
+      is('rules first, your request last with two pictures', [m[0].role, m.at(-1).role, m.at(-1).content.filter(x => x.type === 'image_url').map(x => Buffer.from(x.image_url.url.split(',')[1], 'base64').subarray(0, 2).toString('hex'))], ['system', 'user', ['ffd8', 'ffd8']]);
       await p.locator('#temp').focus(); await menu('Edit', 'Undo'); check('menu Undo', await until(v => temp.value === v, start), await p.inputValue('#temp'));
       await menu('Edit', 'Redo'); check('menu Redo', await until(() => temp.value === '35'), await p.inputValue('#temp'));
       srv.mode = 'slow'; await say('slow'); await until(() => send.textContent === 'Stop'); await p.click('#send'); check('Stop works', await until(() => send.textContent === 'Send'), await p.textContent('#send'));
+      const quick = await p.evaluate(() => { const r = native.ask({ id: 777, rules: '', turns: [{ role: 'user', content: 'x' }], images: [], settings: ['temp'] }); native.stop(777); return Promise.race([r, new Promise(ok => setTimeout(() => ok('ignored'), 4000))]); }); is('an instant Stop works', quick, { error: 'cancelled' });
       srv.mode = 'memory'; await say('x'); check('too little memory is explained', await answered('not enough free memory'), await lastMsg());
       srv.mode = 'junk'; await say('y'); check('a broken answer changes nothing', await answered('Nothing was changed') && await p.inputValue('#temp') === '35', await lastMsg());
     },

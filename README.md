@@ -22,22 +22,22 @@ A photo editor for Windows that you talk to. Say what you want, such as "make th
 ## What you need
 
 - Windows 10 or 11, 64-bit
-- [Ollama](https://ollama.com/download), a free program that runs AI on your computer
 - About 8 GB of free disk space, mostly for the AI model
-- A graphics card with 8 GB of memory or more is a sensible starting point. LazyRoom was built and tested on a 12 GB NVIDIA RTX 2060, where an answer usually takes about 7 seconds. Nothing smaller has been tested.
+- A graphics card with 8 GB of memory or more is a sensible starting point. LazyRoom was built and tested on a 12 GB NVIDIA RTX 2060, where an answer usually takes about 5 seconds and the first one after opening takes longer. Nothing smaller has been tested, and neither has a PC without a graphics card, where it would be very slow.
 
-The sliders, masks, crop and saving work without Ollama.
+The sliders, masks, crop and saving work without the AI model.
 
 ## Install
 
-1. Install [Ollama](https://ollama.com/download).
-2. Download `LazyRoom-Setup` from the [Releases page](../../releases) and open it.
-3. In LazyRoom, click **Assistant**, then **Download**. This gets the AI model, once.
-4. Click **Open photo** and say what you want.
+1. Download `LazyRoom-Setup` from the [Releases page](../../releases) and open it.
+2. In LazyRoom, click **Assistant**, then **Download**. This gets the AI model, once. If it is interrupted, press **Download** again and it carries on.
+3. Click **Open photo** and say what you want.
 
 The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info**, then **Run anyway**, if you trust this page.
 
-Installing a newer version, or uninstalling, keeps your chats.
+If you already have `qwen3.5:9b` in Ollama, LazyRoom uses those files and there is nothing to download. Ollama itself does not need to run.
+
+Installing a newer version keeps everything. Uninstalling removes the AI model and keeps your chats.
 
 ## Things to try
 
@@ -60,7 +60,7 @@ Installing a newer version, or uninstalling, keeps your chats.
 
 ## Privacy
 
-Photos and requests go only to Ollama on the same computer. The editor page is blocked from the internet. The internet is used to download the AI model, and to open the Ollama website if you click that button.
+Photos and requests go only to the AI engine inside LazyRoom, on the same computer. The editor page is blocked from the internet. The internet is used once, to download the AI model from Hugging Face.
 
 ## For developers
 
@@ -70,28 +70,29 @@ You need [Node.js](https://nodejs.org) 22.12 or newer.
 cd desktop
 npm install
 npm start           # run the app
-npm test            # automated test with a pretend Ollama; uses the real outline model
+npm test            # automated test with a pretend AI engine; uses the real outline model
 npm run installer   # build the Windows installer into desktop/dist
 ```
 
-The first of these also downloads the outline model (115 MB) into `desktop/models` and checks it.
+The first of these also downloads the outline model (115 MB) and the AI engine (30 MB), and checks them.
 
 | Path | What it is |
 | --- | --- |
 | `editor/index.html` | The editor page: interface, sliders and the WebGL2 photo engine |
-| `desktop/main.js` | Window, menus, saving, and everything to do with Ollama |
+| `desktop/main.js` | Window, menus, saving, the AI model download and the AI engine |
 | `desktop/cutout.js` | Finds the outline of the subject, in a process of its own |
-| `desktop/get-model.js` | Downloads the outline model |
+| `desktop/get-files.js` | Downloads the outline model and the AI engine |
+| `desktop/installer.nsh` | Removes the AI model when LazyRoom is uninstalled |
 | `desktop/preload.js` | The only bridge between the page and `main.js` |
 | `desktop/shim.js` | Connects the editor page to the desktop app |
 | `desktop/build-page.js` | Builds `desktop/page/` from `editor/`. Never edit `page/` by hand |
 | `desktop/test/run.js` | The automated test |
 
-The model is Qwen 3.5 9B, set by `MODEL` in `desktop/main.js`. The page runs with context isolation and sandboxing on, Node integration off, and a strict content security policy.
+The model is Qwen 3.5 9B, set by `FILES` in `desktop/main.js`. The page runs with context isolation and sandboxing on, Node integration off, and a strict content security policy.
 
 ## Credits
 
-- AI model: [Qwen 3.5](https://ollama.com/library/qwen3.5), run by [Ollama](https://ollama.com)
+- AI model: [Qwen 3.5 9B](https://huggingface.co/Qwen/Qwen3.5-9B) (Apache 2.0), in the [GGUF version by Unsloth](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF), run by [llama.cpp](https://github.com/ggml-org/llama.cpp) (MIT)
 - Outline model: [BiRefNet lite](https://huggingface.co/ZhengPeng7/BiRefNet_lite) (MIT), in the [ONNX version](https://huggingface.co/onnx-community/BiRefNet_lite-ONNX), run by [ONNX Runtime](https://onnxruntime.ai) (MIT)
 - Built with [Electron](https://www.electronjs.org), set in [IBM Plex Sans](https://github.com/IBM/plex)
 - Interface redesigned with [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky ([@heydamir](https://x.com/heydamir)), CC BY 4.0

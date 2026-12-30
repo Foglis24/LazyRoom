@@ -22,13 +22,13 @@ const cutout = { find: async rgba => un(native.cutout(rgba)) };
 window.claude = { use: async k => k === 'cutout' ? (await un(native.hasCutout()).catch(() => false)) ? cutout : null : ({ sample, tts, downloads })[k] || null };
 addEventListener('DOMContentLoaded', () => {
   const $ = i => document.getElementById(i), d = $('aibox'); let timer = 0;
-  const TEXT = { ready: 'Ready. It runs on this computer, so your photos stay here and it works without internet.', no_app: 'The assistant needs Ollama, a free program that runs AI on your computer. Install it, then open this window again.', no_model: 'The assistant needs a one-time download of about 7 GB. After that it works without internet.' };
-  const look = async () => { clearTimeout(timer); const s = await un(native.status()).catch(() => ({ state: 'no_app' }));
-    $('aisay').textContent = s.state === 'downloading' ? `Downloading, ${s.percent}% done. You can keep editing with the sliders.` : (s.failed ? 'The download stopped. Check your internet connection and try again. ' : '') + TEXT[s.state];
-    $('aibar').hidden = s.state !== 'downloading'; $('aibar').value = s.percent || 0; $('aiget').hidden = s.state !== 'no_model'; $('aiapp').hidden = s.state !== 'no_app';
+  const TEXT = { ready: 'Ready. It runs on this computer, so your photos stay here and it works without internet.', no_model: 'The assistant needs a one-time download of about 7 GB. After that it works without internet.' };
+  const look = async () => { clearTimeout(timer); const s = await un(native.status()).catch(() => ({ state: 'no_model' }));
+    $('aisay').textContent = s.state === 'downloading' ? `Downloading, ${s.percent}% done. You can keep editing with the sliders.` : (s.failed === 'disk' ? 'There is not enough free space on your disk. ' : s.failed ? 'The download stopped. Check your internet connection, then press Download to carry on. ' : '') + TEXT[s.state];
+    $('aibar').hidden = s.state !== 'downloading'; $('aibar').value = s.percent || 0; $('aiget').hidden = s.state !== 'no_model';
     if (d.open) timer = setTimeout(look, 1000); };
-  $('ai').onclick = () => { if (!d.open) { $('aisay').textContent = 'Checking…'; $('aibar').hidden = $('aiget').hidden = $('aiapp').hidden = true; d.showModal(); look(); } };
-  $('aiget').onclick = async () => { await native.download(); look(); }; $('aiapp').onclick = () => native.aiPage(); $('aino').onclick = () => d.close(); d.onclose = () => clearTimeout(timer);
+  $('ai').onclick = () => { if (!d.open) { $('aisay').textContent = 'Checking…'; $('aibar').hidden = $('aiget').hidden = true; d.showModal(); look(); } };
+  $('aiget').onclick = async () => { await native.download(); look(); }; $('aino').onclick = () => d.close(); d.onclose = () => clearTimeout(timer);
   // Windows and macOS have dictation built in; it types straight into the box
   $('mic').hidden = false; $('mic').onclick = () => { $('box').focus(); $('note').textContent = native.mac ? 'Now start Dictation: press the microphone key, or choose Edit › Start Dictation.' : 'Now press Windows + H and speak. Your words appear in the box.'; };
 });

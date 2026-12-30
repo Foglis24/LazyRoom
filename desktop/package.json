@@ -1,14 +1,14 @@
 {
   "name": "lazyroom",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Edit photos by saying what you want, with AI that runs on your own PC",
   "main": "main.js",
   "scripts": {
-    "test": "node get-model.js && node build-page.js && node test/run.js",
+    "test": "node get-files.js && node build-page.js && node test/run.js",
     "page": "node build-page.js",
-    "start": "node get-model.js && node build-page.js && electron .",
-    "installer": "node get-model.js && node build-page.js && electron-builder --win nsis --x64 --publish never",
-    "model": "node get-model.js"
+    "start": "node get-files.js && node build-page.js && electron .",
+    "installer": "node get-files.js && node build-page.js && electron-builder --win nsis --x64 --publish never",
+    "files": "node get-files.js"
   },
   "author": "LazyRoom",
   "devDependencies": {
@@ -44,7 +44,8 @@
       "createStartMenuShortcut": true,
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false,
-      "artifactName": "LazyRoom-Setup-${version}.${ext}"
+      "artifactName": "LazyRoom-Setup-${version}.${ext}",
+      "include": "installer.nsh"
     },
     "npmRebuild": false,
     "asarUnpack": [
@@ -54,6 +55,18 @@
       {
         "from": "models",
         "to": "models"
+      },
+      {
+        "from": "engine",
+        "to": "engine"
+      },
+      {
+        "from": "engine",
+        "to": "app.asar.unpacked/node_modules/onnxruntime-node/bin/napi-v6/win32/x64",
+        "filter": [
+          "msvcp*.dll",
+          "vcruntime*.dll"
+        ]
       }
     ]
   },

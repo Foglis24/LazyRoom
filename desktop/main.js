@@ -1,10 +1,9 @@
-// The native side: window, menus, saving files and the assistant, which is an AI model run on this computer by Ollama.
-const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, nativeTheme, net, shell, utilityProcess } = require('electron');
-const fs = require('fs/promises'), { existsSync, cpSync } = require('fs'), path = require('path'), { pathToFileURL } = require('url'), { spawn, spawnSync } = require('child_process');
+// The native side: window, menus, saving files and the assistant, which is an AI model run on this computer by llama.cpp.
+const { app, BrowserWindow, Menu, dialog, ipcMain, protocol, nativeTheme, net, utilityProcess } = require('electron');
+const fs = require('fs/promises'), { existsSync, cpSync, createWriteStream, createReadStream } = require('fs'), path = require('path'), { pathToFileURL } = require('url'), { spawn } = require('child_process'), nodeNet = require('net'), crypto = require('crypto'), { Readable } = require('stream'), { pipeline } = require('stream/promises');
 
 const PAGE = path.join(__dirname, 'page');
-const MODEL = process.env.PA_AI_MODEL || 'qwen3.5:9b', AI = 'http://127.0.0.1:' + (Number(process.env.PA_AI_PORT) || 11434); // the photo only ever goes to this computer
-const OLLAMA_PAGE = 'https://ollama.com/download';
+const TEST = process.env.PA_AI_TEST ? JSON.parse(process.env.PA_AI_TEST) : {}; // {port, files, dir} for the automated test
 const CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 let win;
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
@@ -16,47 +15,84 @@ if (path.dirname(DATA) === path.dirname(OLD) && existsSync(path.join(OLD, 'Local
   try { for (const d of ['IndexedDB', 'Local Storage']) if (existsSync(path.join(OLD, d))) cpSync(path.join(OLD, d), path.join(DATA, d), { recursive: true }); } catch (e) { console.error('old chats', e.message); }
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 
-/* ---- starting Ollama and getting the model ---- */
-let child = null, starting = null, pull = null;
-const api = (p, body, signal) => fetch(AI + p, { method: body ? 'POST' : 'GET', body: body && JSON.stringify(body), signal });
-const up = () => api('/api/version', null, AbortSignal.timeout(1500)).then(r => r.ok, () => false);
-const wait = ms => new Promise(ok => setTimeout(ok, ms));
-async function start() { // uses Ollama if it is already running, otherwise starts it without a window
-  if (await up()) return true;
-  if (process.env.PA_AI_PORT) return false;
-  const exe = process.platform === 'win32' ? path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe') : 'ollama';
-  if (!child) {
-    const c = child = spawn(exe, ['serve'], { windowsHide: true, stdio: 'ignore' }); let gone = false;
-    c.on('error', () => { gone = true; child = null; }); c.on('exit', () => { gone = true; child = null; });
-    for (let i = 0; i < 40 && !gone; i++) { await wait(500); if (await up()) return true; }
-  }
-  return up();
+/* ---- the AI model: two files, downloaded once ---- */
+const HF = 'https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/3885219b6810b007914f3a7950a8d1b469d598a5/';
+const FILES = TEST.files || [
+  { name: 'Qwen3.5-9B-Q4_K_M.gguf', url: HF + 'Qwen3.5-9B-Q4_K_M.gguf', size: 5680522464, sha: '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8' },
+  { name: 'Qwen3.5-9B-mmproj-BF16.gguf', url: HF + 'mmproj-BF16.gguf', size: 921705024, sha: '853698ce7aa6c7ba732478bad280240969ddf7b0fcbf93900046f63903a83383' }];
+const MODELS = TEST.dir || path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'LazyRoom', 'ai'); // not the roaming folder, it is far too big for that
+// Someone who already got this model through Ollama does not need to download it again: Ollama keeps the same model as two plain files.
+const BLOBS = TEST.dir ? '' : path.join(process.env.OLLAMA_MODELS || path.join(app.getPath('home'), '.ollama', 'models'), 'blobs');
+const FROM_OLLAMA = [['sha256-02d45dc1cf451ba2475ac33b301c2dd8f985abe4c182ce04a1f2f5bf0260278d', 5629109120], ['sha256-f836f08f921193f4d6b6a6952dba0a6fb116759d26a757bcb395d570d73976ca', 921704832]];
+const sizeOf = f => fs.stat(f).then(s => s.size, () => 0);
+async function modelFiles() { // the two paths, or null when something is missing
+  for (const set of [FILES.map(f => [path.join(MODELS, f.name), f.size]), ...(BLOBS ? [FROM_OLLAMA.map(([n, z]) => [path.join(BLOBS, n), z])] : [])])
+    if ((await Promise.all(set.map(async ([f, z]) => (await sizeOf(f)) === z))).every(Boolean)) return set.map(x => x[0]);
+  return null;
 }
-const ready = () => starting ??= start().finally(() => { starting = null; });
-app.on('will-quit', () => { if (child?.pid) process.platform === 'win32' ? spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true }) : child.kill(); }); // only the one this program started
+const wait = ms => new Promise(ok => setTimeout(ok, ms));
+let pull = null;
 async function status() {
   if (pull && !pull.error) return { state: 'downloading', percent: pull.percent };
-  if (!(await ready())) return { state: 'no_app' };
-  const { models } = await (await api('/api/tags', null, AbortSignal.timeout(5000))).json();
-  if (models.some(m => m.name === MODEL)) return { state: 'ready' };
-  return { state: 'no_model', failed: !!pull?.error };
+  if (await modelFiles()) return { state: 'ready' };
+  return { state: 'no_model', failed: pull?.error };
+}
+async function fetchPart(f, part, seen) { // continues where an earlier try stopped
+  const have = await sizeOf(part); if (have === f.size) return;
+  const ctl = new AbortController(); let timer; const alive = () => { clearTimeout(timer); timer = setTimeout(() => ctl.abort(), 60000); }; alive(); // a silent connection counts as broken
+  try {
+    const r = await fetch(f.url, { headers: have ? { range: `bytes=${have}-` } : {}, signal: ctl.signal }); if (!r.ok) throw Error('download ' + r.status);
+    const more = r.status === 206; let n = more ? have : 0; seen(n);
+    const file = createWriteStream(part, { flags: more ? 'a' : 'w' });
+    await pipeline(Readable.fromWeb(r.body), async function* (src) { for await (const b of src) { alive(); n += b.length; seen(n); yield b; } }, file);
+  } finally { clearTimeout(timer); }
 }
 async function download() {
   if (pull && !pull.error) return;
-  const job = pull = { percent: 0 }, sizes = {};
+  const job = pull = { percent: 0 }, total = FILES.reduce((a, f) => a + f.size, 0); let before = 0;
   try {
-    const r = await api('/api/pull', { model: MODEL }); if (!r.ok) throw Error('pull ' + r.status);
-    let rest = '';
-    for await (const part of r.body.pipeThrough(new TextDecoderStream())) {
-      const lines = (rest + part).split('\n'); rest = lines.pop();
-      for (const l of lines.filter(Boolean)) { const m = JSON.parse(l); if (m.error) throw Error(m.error);
-        if (m.total) { sizes[m.digest] = [m.completed || 0, m.total]; const v = Object.values(sizes); job.percent = Math.floor(100 * v.reduce((a, x) => a + x[0], 0) / v.reduce((a, x) => a + x[1], 0)); } }
+    await fs.mkdir(MODELS, { recursive: true });
+    let need = total; for (const f of FILES) need -= Math.max(await sizeOf(path.join(MODELS, f.name)), await sizeOf(path.join(MODELS, f.name + '.part')));
+    const disk = await fs.statfs(MODELS); if (disk.bavail * disk.bsize < need + 5e8) throw Object.assign(Error('disk full'), { why: 'disk' });
+    for (const f of FILES) {
+      const file = path.join(MODELS, f.name), part = file + '.part', seen = n => { job.percent = Math.min(99, Math.floor(100 * (before + n) / total)); };
+      if (await sizeOf(file) !== f.size) {
+        for (let i = 0; await sizeOf(part) !== f.size; i++) {
+          const was = await sizeOf(part); if (was > f.size) await fs.rm(part);
+          try { await fetchPart(f, part, seen); } catch (e) { console.error('download', e.message); if (e.code === 'ENOSPC') throw Object.assign(e, { why: 'disk' }); }
+          if (await sizeOf(part) > was) i = 0; else if (i >= 4) throw Error('no progress');
+          if (await sizeOf(part) !== f.size) await wait(TEST.port ? 100 : 2000 * (i + 1));
+        }
+        const h = crypto.createHash('sha256'); await pipeline(createReadStream(part), h);
+        if (h.digest('hex') !== f.sha) { await fs.rm(part); throw Error('wrong contents'); }
+        await fs.rename(part, file);
+      }
+      before += f.size;
     }
     pull = null; warm();
-  } catch (e) { console.error('download', e.message); job.error = true; }
+  } catch (e) { console.error('download', e.message); job.error = e.why || 'stopped'; }
 }
-const SETUP = { num_ctx: 8192, temperature: 0.2, num_predict: 1200 };
-const warm = async () => { try { if ((await status()).state === 'ready') await api('/api/generate', { model: MODEL, keep_alive: '10m', options: SETUP }); } catch {} }; // loads the model early, so the first answer is quicker
+
+/* ---- the engine that runs the model: llama.cpp, in its own process ---- */
+const ENGINE = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'engine', process.platform === 'win32' ? 'llama-server.exe' : 'llama-server');
+let child = null, starting = null, base = TEST.port ? 'http://127.0.0.1:' + TEST.port : '', key = '';
+const freePort = () => new Promise((ok, no) => { const s = nodeNet.createServer().on('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); }); });
+async function launch(files, extra) {
+  const port = await freePort(), at = 'http://127.0.0.1:' + port; let log = ''; key = crypto.randomBytes(24).toString('hex'); // only this program can use the engine
+  const c = child = spawn(ENGINE, ['-m', files[0], '--mmproj', files[1], '--host', '127.0.0.1', '--port', String(port), '-c', '8192', '-np', '1', '-rea', 'off', '--cache-ram', '1024',
+    '--sleep-idle-seconds', '600', '--no-ui', '--offline', ...extra], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, LLAMA_API_KEY: key } }); // after 10 quiet minutes it gives the memory back
+  let gone = false; c.on('error', e => { log += e.message; gone = true; }); c.on('exit', () => { gone = true; if (child === c) child = null; });
+  c.stderr.on('data', d => { log = (log + d).slice(-6000); });
+  for (let i = 0; i < 600 && !gone; i++) { if (await fetch(at + '/health', { signal: AbortSignal.timeout(2000) }).then(r => r.ok, () => false)) { base = at; return; } await wait(250); }
+  c.kill(); if (child === c) child = null; console.error('engine', log.slice(-1500)); throw fail(/memory|alloc/i.test(log) ? 'no_memory' : 'failed');
+}
+const start = () => starting ??= (async () => {
+  if (TEST.port || child) return;
+  const files = await modelFiles(); if (!files) throw fail('not_ready');
+  try { await launch(files, []); } catch { await launch(files, ['--device', 'none']); } // without a usable graphics card it runs on the processor, slowly
+})().finally(() => { starting = null; });
+app.on('will-quit', () => child?.kill());
+const warm = async () => { try { if ((await status()).state === 'ready') await start(); } catch {} }; // loads the model early, so the first answer is quicker
 const codeOf = e => e.name === 'AbortError' ? 'cancelled' : e.name === 'TimeoutError' ? 'slow' : e instanceof TypeError ? 'offline' : 'failed';
 const handle = (name, fn) => ipcMain.handle(name, async (e, ...a) => {
   if (!e.senderFrame || !e.senderFrame.url.startsWith('app://editor/')) return { error: 'failed' };
@@ -66,7 +102,6 @@ const fail = appCode => Object.assign(new Error(appCode), { appCode });
 
 handle('ai:status', status);
 handle('ai:download', () => { download(); });
-handle('ai:page', () => shell.openExternal(OLLAMA_PAGE));
 
 /* ---- finding the outline of the subject, in a helper process of its own ---- */
 const CUTTER = path.join(app.isPackaged ? process.resourcesPath : __dirname, 'models', 'birefnet-lite-fp16.onnx');
@@ -118,25 +153,26 @@ function place(out) { // turns the subject box into the soft oval, whenever an e
   return { ...ch, areaX: Math.round((l + r) / 2), areaY: Math.round((t + d) / 2), areaW: Math.round((r - l) * 1.15), areaH: Math.round((d - t) * 1.1), areaAngle: 0 };
 }
 handle('ask', async ({ id, rules, turns, images, settings }) => {
+  const ctl = new AbortController(); running.set(id, ctl); // first of all, so that even a very quick Stop is noticed
+  try {
   if ((await status()).state !== 'ready') throw fail('not_ready');
+  ctl.signal.throwIfAborted();
   const messages = turns.map(t => ({ role: t.role === 'assistant' ? 'assistant' : 'user', content: String(t.content) }));
   while (messages[0]?.role === 'assistant') messages.shift();
   const last = messages.at(-1), place1 = PLACE.test(last.content.slice(last.content.lastIndexOf('\nRequest: ') + 10)), masked = place1 || last.content.includes('\nMasks already on the photo: ');
   last.content += `\n(Write "reply" in ${language(last.content)}.)`;
-  last.images = images.map(b => Buffer.from(b).toString('base64'));
-  const ctl = new AbortController(); running.set(id, ctl);
-  try {
-    const res = await api('/api/chat', { model: MODEL, stream: false, think: false, keep_alive: '10m', options: SETUP, messages: [{ role: 'system', content: String(rules) + GUIDE + (masked ? MASKS : '') }, ...messages],
-      format: { type: 'object', required: ['subject', ...(masked ? ['masks'] : []), 'changes', 'reply'], properties: {
+  last.content = [...images.map(b => ({ type: 'image_url', image_url: { url: 'data:image/jpeg;base64,' + Buffer.from(b).toString('base64') } })), { type: 'text', text: last.content }];
+    await Promise.race([start(), new Promise((_, no) => ctl.signal.addEventListener('abort', () => no(ctl.signal.reason)))]);
+    const res = await fetch(base + '/v1/chat/completions', { method: 'POST', signal: AbortSignal.any([ctl.signal, AbortSignal.timeout(300000)]), headers: { 'content-type': 'application/json', authorization: 'Bearer ' + key },
+      body: JSON.stringify({ messages: [{ role: 'system', content: String(rules) + GUIDE + (masked ? MASKS : '') }, ...messages], temperature: 0.2, max_tokens: 1200, response_format: { type: 'json_schema', json_schema: { name: 'edit', strict: true, schema: { type: 'object', required: ['subject', ...(masked ? ['masks'] : []), 'changes', 'reply'], properties: {
         subject: { type: 'object', required: ['left', 'top', 'right', 'bottom'], properties: { left: { type: 'number' }, top: { type: 'number' }, right: { type: 'number' }, bottom: { type: 'number' } } },
         ...(place1 ? { masks: MASK_FORMAT } : {}),
         changes: { type: 'array', maxItems: 30, items: { type: 'object', required: ['setting', 'value'], properties: { setting: { type: 'string', enum: settings.map(String) }, value: { type: 'number' } } } },
         ...(masked && !place1 ? { masks: MASK_FORMAT } : {}),
-        reply: { type: 'string' } } }
-    }, AbortSignal.any([ctl.signal, AbortSignal.timeout(180000)]));
+        reply: { type: 'string' } } } } } }) });
     const r = await res.json();
-    if (!res.ok) throw fail(res.status === 404 ? 'not_ready' : /memory|resource/i.test(r.error) ? 'no_memory' : 'failed');
-    const out = JSON.parse(r.message.content);
+    if (!res.ok) throw fail(/memory|alloc/i.test(JSON.stringify(r.error)) ? 'no_memory' : 'failed');
+    const out = JSON.parse(r.choices[0].message.content);
     if (place1 && out.masks?.length) { const inMask = new Set(out.masks.flatMap(m => m.changes.map(x => x.setting))); out.changes = out.changes.filter(x => !/^(subj|bg|area)[A-Z]/.test(x.setting) && !inMask.has(x.setting)); } // a request about one place must not change the rest too
     const changes = place(out), masks = (out.masks || []).map(m => ({ where: m.where, a: Object.fromEntries(m.changes.map(x => [x.setting, x.value])) }));
     return { reply: out.reply, changes, masks, cut: Object.keys(changes).some(k => /^(subj|bg)[A-Z]/.test(k) && changes[k] !== 0) };
