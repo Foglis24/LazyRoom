@@ -10,6 +10,7 @@
     "installer": "node get-files.js && node build-page.js && electron-builder --win nsis --x64 --publish never",
     "files": "node get-files.js",
     "package:linux": "node get-files.js && node build-page.js && electron-builder --linux pacman --x64 --publish never",
+    "installer:lite": "node get-files.js && node build-page.js && electron-builder --win nsis --x64 --publish never --config lite.config.js",
     "package:lite": "node get-files.js && node build-page.js && electron-builder --linux pacman --x64 --publish never --config lite.config.js"
   },
   "author": "LazyRoom",

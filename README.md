@@ -54,9 +54,13 @@ To remove it: `sudo pacman -R lazyroom`. The AI model stays in `~/.local/share/l
 
 This version was tested on CachyOS running inside Windows, not yet on a PC that runs CachyOS itself. Lite has been.
 
-## LazyRoom Lite, for a laptop with 4 GB of memory
+## LazyRoom Lite, for computers with little memory
 
-Lite is the same editor for CachyOS and other Arch-based Linux, made for computers with little memory and no strong graphics card. It installs next to the normal version, with its own chats.
+Lite is the same editor for Windows, CachyOS and other Arch-based Linux, made for computers with 4 to 8 GB of memory and no strong graphics card. It installs next to the normal version, with its own chats.
+
+**On Windows:** download `LazyRoom-Lite-Setup-1.5.2.exe` from the [Releases page](../../releases) and open it. There is no AI model to download. Windows may show the same warning as for the normal version.
+
+**On CachyOS or Arch Linux:**
 
 1. Download `LazyRoom-Lite-1.5.2-x86_64.pkg.tar.xz` from the [Releases page](../../releases).
 2. Open a terminal and run:
@@ -69,14 +73,14 @@ Lite is the same editor for CachyOS and other Arch-based Linux, made for compute
 | --- | --- | --- |
 | Understands requests | With an AI model that looks at your photo | By their words, in English and Greek. It does not look at the content of the photo |
 | Download after installing | About 7 GB | Nothing |
-| Disk space | About 8 GB | About 410 MB |
+| Disk space | About 8 GB | About 520 MB on Windows, 410 MB on Linux |
 | Largest side while editing | 4096 pixels | 2560 pixels |
 | Outline of the subject | Finer | Lighter model, a little less exact at thin parts |
 | Sliders, masks, RAW, compare, AI upscaling | Yes | Yes, with a lower size limit for upscaling |
 
 Lite is best at short, direct requests, such as "darken the sky", "a bit less" or "λίγο πιο ζεστό". About 4 out of 5 requests it had never seen before were understood. Most others get "I did not understand that", and nothing changes.
 
-In a test limited to 1.5 GB of memory and two processor cores, it opened a 36-megapixel RAW photo, found the outline and enlarged a crop, using at most about 1.3 GB. That was CachyOS inside Windows on a faster PC, so a real laptop will take longer. Lite has since been used on a CachyOS laptop with 4 GB of memory, where it works well. To remove it: `sudo pacman -R lazyroom-lite`.
+In a test limited to 1.5 GB of memory and two processor cores, it opened a 36-megapixel RAW photo, found the outline and enlarged a crop, using at most about 1.3 GB. That was CachyOS inside Windows on a faster PC, so a real laptop will take longer. Lite has since been used on a CachyOS laptop with 4 GB of memory, where it works well. On Windows the same kind of work used up to about 1.5 GB. Windows itself needs more memory than Linux, so with 4 GB close other programs first; 8 GB is more comfortable. It has not been tried on a Windows PC that small. To remove it on Linux: `sudo pacman -R lazyroom-lite`. On Windows, uninstall it like any program; the normal version is not affected.
 
 ## Good to know
 
@@ -120,7 +124,8 @@ npm start           # run the app
 npm test            # automated test with a pretend AI engine; uses the real outline and upscaling models
 npm run installer   # on Windows: build the installer into desktop/dist
 npm run package:linux   # on Arch or CachyOS: build the package into desktop/dist
-npm run package:lite    # the same for LazyRoom Lite; test it with: npm test -- --lite
+npm run installer:lite  # on Windows: build the LazyRoom Lite installer
+npm run package:lite    # on Linux: build the LazyRoom Lite package; test it with: npm test -- --lite
 ```
 
 The first of these also downloads the outline models (115 MB, and 88 MB for Lite), the upscaling model (5 MB) and the AI engine (30 MB), and checks them.

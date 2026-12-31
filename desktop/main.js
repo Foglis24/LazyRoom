@@ -8,11 +8,11 @@ const LITE = !!(TEST.lite ?? require('./package.json').lite); // LazyRoom Lite, 
 const CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' blob: data:; connect-src 'self'; base-uri 'none'; form-action 'none'";
 let win;
 protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-if (process.platform === 'win32') app.setAppUserModelId('local.lazyroom'); // same id as the installed shortcuts, so Windows groups them
+if (process.platform === 'win32') app.setAppUserModelId(LITE ? 'local.lazyroom.lite' : 'local.lazyroom'); // same id as the installed shortcuts, so Windows groups them
 if (!app.requestSingleInstanceLock()) app.quit();
 // This program used to be called Photo Editing Assistant: bring its chats and photos along, once. The old folder is left as it was.
 const OLD = path.join(app.getPath('appData'), 'Photo Editing Assistant'), DATA = app.getPath('userData');
-if (path.dirname(DATA) === path.dirname(OLD) && existsSync(path.join(OLD, 'Local Storage')) && !existsSync(path.join(DATA, 'Local Storage')))
+if (!LITE && path.dirname(DATA) === path.dirname(OLD) && existsSync(path.join(OLD, 'Local Storage')) && !existsSync(path.join(DATA, 'Local Storage')))
   try { for (const d of ['IndexedDB', 'Local Storage']) if (existsSync(path.join(OLD, d))) cpSync(path.join(OLD, d), path.join(DATA, d), { recursive: true }); } catch (e) { console.error('old chats', e.message); }
 app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus(); } });
 

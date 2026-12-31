@@ -2,4 +2,5 @@
 const b = require('./package.json').build, [models] = b.extraResources, ID = 'lazyroom-lite';
 module.exports = { ...b, appId: 'local.lazyroom.lite', productName: 'LazyRoom Lite', extraMetadata: { name: ID, productName: 'LazyRoom Lite', lite: true, desktopName: ID + '.desktop' },
   extraResources: [{ ...models, filter: ['isnet*', 'realesr*'] }],
+  nsis: { ...b.nsis, include: undefined, artifactName: 'LazyRoom-Lite-Setup-${version}.${ext}' }, // without installer.nsh: that removes the AI model of the normal version
   linux: { ...b.linux, synopsis: 'Edit photos by saying what you want, for computers with little memory', executableName: ID, desktop: { entry: { ...b.linux.desktop.entry, StartupWMClass: ID } } }, pacman: { ...b.pacman, artifactName: 'LazyRoom-Lite-${version}-x86_64.pkg.tar.xz', depends: b.pacman.depends.filter(d => d !== 'vulkan-icd-loader') } };
