@@ -7,6 +7,7 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy: { fail-fast: false, matrix: { kind: [normal, lite], type: [deb, rpm, pacman] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
@@ -14,9 +15,10 @@ jobs:
         with: { node-version: 24 }
       - run: sudo apt-get update -q && sudo apt-get install -y -q libarchive-tools rpm
       - { run: npm ci, working-directory: desktop, env: { ONNXRUNTIME_NODE_INSTALL: skip } }
-      - { run: npm run package:linux && npm run package:lite && ls -l dist, working-directory: desktop }
+      - run: node get-files.js && node build-page.js && npx electron-builder --linux ${{ matrix.type }} --x64 --publish never ${{ matrix.kind == 'lite' && '--config lite.config.js' || '' }} && ls -l dist
+        working-directory: desktop
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with: { name: linux, compression-level: 0, if-no-files-found: error, path: "desktop/dist/*.deb\ndesktop/dist/*.rpm\ndesktop/dist/*.pkg.tar.xz" }
+        with: { name: 'linux-${{ matrix.kind }}-${{ matrix.type }}', compression-level: 0, if-no-files-found: error, path: "desktop/dist/*.deb\ndesktop/dist/*.rpm\ndesktop/dist/*.pkg.tar.xz" }
   distro:
     needs: linux
     runs-on: ubuntu-24.04
@@ -29,7 +31,7 @@ jobs:
         with: { node-version: 24 }
       - { run: npm ci --ignore-scripts, working-directory: desktop }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with: { name: linux, path: packages }
+        with: { pattern: 'linux-*', merge-multiple: true, path: packages }
       - name: Install and test
         env: { IMAGE: '${{ matrix.image }}' }
         run: |
@@ -43,25 +45,26 @@ jobs:
     steps: *distro
   mac:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy: { fail-fast: false, matrix: { kind: [normal, lite] } }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with: { persist-credentials: false }
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with: { node-version: 24 }
       - { run: npm ci, working-directory: desktop }
-      - { run: npm run package:mac && npm run package:mac-lite && ls -l dist, working-directory: desktop }
+      - { run: "npm run package:mac${{ matrix.kind == 'lite' && '-lite' || '' }} && ls -l dist", working-directory: desktop }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with: { name: mac, compression-level: 0, if-no-files-found: error, path: 'desktop/dist/*.dmg' }
+        with: { name: 'mac-${{ matrix.kind }}', compression-level: 0, if-no-files-found: error, path: 'desktop/dist/*.dmg' }
       - name: Install from the disk images
         working-directory: desktop
         run: |
           for d in dist/*.dmg; do hdiutil attach "$d" -nobrowse -mountpoint /tmp/dmg; cp -R /tmp/dmg/*.app /Applications/; hdiutil detach /tmp/dmg; done
-          for a in "/Applications/LazyRoom.app" "/Applications/LazyRoom Lite.app"; do codesign --verify --deep --strict "$a"; codesign -dv "$a" 2>&1 | grep -i signature; done; sw_vers; sysctl -n hw.memsize machdep.cpu.brand_string
-      - { name: Test LazyRoom Lite, if: '!cancelled()', working-directory: desktop, env: { PA_SLOW: 3 }, run: 'node test/run.js --lite "/Applications/LazyRoom Lite.app/Contents/MacOS/LazyRoom Lite" --shots' }
-      - { name: Test LazyRoom, if: '!cancelled()', working-directory: desktop, env: { PA_SLOW: 4 }, run: 'node test/run.js /Applications/LazyRoom.app/Contents/MacOS/LazyRoom' }
-      - { name: Test the AI engine, if: '!cancelled()', working-directory: desktop, run: node test/engine.js /Applications/LazyRoom.app/Contents/MacOS/LazyRoom }
+          for a in /Applications/LazyRoom*.app; do codesign --verify --deep --strict "$a"; codesign -dv "$a" 2>&1 | grep -i signature; done; sw_vers; sysctl -n hw.memsize machdep.cpu.brand_string
+      - { name: Test LazyRoom Lite, if: "!cancelled() && matrix.kind == 'lite'", working-directory: desktop, env: { PA_SLOW: 3 }, run: 'node test/run.js --lite "/Applications/LazyRoom Lite.app/Contents/MacOS/LazyRoom Lite" --shots' }
+      - { name: Test LazyRoom, if: "!cancelled() && matrix.kind == 'normal'", working-directory: desktop, env: { PA_SLOW: 4 }, run: 'node test/run.js /Applications/LazyRoom.app/Contents/MacOS/LazyRoom --shots' }
+      - { name: Test the AI engine, if: "!cancelled() && matrix.kind == 'normal'", working-directory: desktop, run: node test/engine.js /Applications/LazyRoom.app/Contents/MacOS/LazyRoom }
       - { run: 'mkdir -p shots && cp "$TMPDIR"/pa-*.png shots/ || true', if: '!cancelled()' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         if: '!cancelled()'
-        with: { name: mac-pictures, path: shots, if-no-files-found: ignore }
+        with: { name: 'mac-pictures-${{ matrix.kind }}', path: shots, if-no-files-found: ignore }

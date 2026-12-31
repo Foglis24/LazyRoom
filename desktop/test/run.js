@@ -41,13 +41,13 @@ function dng(w = 1200, h = 800) {
 }
 
 async function part(name, exe) {
-  const T = fs.mkdtempSync(path.join(os.tmpdir(), 'pa-test-')), M = path.join(T, 'ai'), srv = await server(); fs.mkdirSync(M); if (name !== 'assistant') for (const f of FAKE) fs.writeFileSync(path.join(M, f.name), f.data); let bad = 0, first = true, a, p;
+  const T = fs.mkdtempSync(path.join(process.platform === 'darwin' ? fs.realpathSync(os.tmpdir()) : os.tmpdir(), 'pa-test-')), M = path.join(T, 'ai'), srv = await server(); fs.mkdirSync(M); if (name !== 'assistant') for (const f of FAKE) fs.writeFileSync(path.join(M, f.name), f.data); let bad = 0, first = true, a, p;
   const check = (what, ok, got) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} [${name}] ${what}${ok ? '' : ' - got: ' + JSON.stringify(got)}`); };
   const is = (what, got, want) => check(what, JSON.stringify(got) === JSON.stringify(want), got);
   const launch = async (outline = false) => { // the outline model is large, so only the part that tests it loads it
     const env = { ...process.env, PA_AI_TEST: JSON.stringify({ port: srv.port, lite: LITE || name === 'lite', dir: M, files: FAKE.map(f => ({ name: f.name, size: f.size, sha: f.sha, url: 'http://127.0.0.1:' + srv.port + '/' + f.name })) }) }; if (outline) delete env.PA_NO_CUTOUT; else env.PA_NO_CUTOUT = '1'; delete env.ELECTRON_RUN_AS_NODE;
     a = await _electron.launch({ executablePath: exe || require('electron'), env, args: [
-      ...(linux ? [...(process.getuid() ? [] : ['--no-sandbox']), '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), '--user-data-dir=' + T, ...(exe ? [] : [ROOT])] });
+      ...(linux ? [...(process.getuid() ? [] : ['--no-sandbox']), '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), ...(process.platform === 'darwin' ? ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling'] : []), '--user-data-dir=' + T, ...(exe ? [] : [ROOT])] });
     is('uses the temporary data folder', path.resolve(await a.evaluate(({ app }) => app.getPath('userData'))).toLowerCase(), path.resolve(T).toLowerCase());
     p = await a.firstWindow(); p.setDefaultTimeout(8000 * SLOW);
     p.on('pageerror', e => check('no page error', false, e.message));
@@ -194,7 +194,7 @@ async function part(name, exe) {
     }
   };
   const left = () => { try { return process.platform === 'win32' ? require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${path.basename(T)}*' }).Count`]).toString().trim() : process.platform === 'darwin' ? String(require('child_process').execFileSync('ps', ['-axo', 'pid=,command=']).toString().split('\n').filter(l => l.includes(path.basename(T)) && parseInt(l) !== process.pid).length) : String(fs.readdirSync('/proc').filter(d => { try { return /^\d+$/.test(d) && +d !== process.pid && fs.readFileSync('/proc/' + d + '/cmdline', 'utf8').includes(path.basename(T)); } catch { return false; } }).length); } catch (e) { return e.message; } };
-  try { await PARTS[name](); } catch (e) { check('ran to the end', false, e.message); }
+  try { await PARTS[name](); } catch (e) { check('ran to the end', false, e.message); console.log('     state:', JSON.stringify(await Promise.race([p?.evaluate(async () => { let frames = 0; const f = () => { frames++; requestAnimationFrame(f); }; requestAnimationFrame(f); await new Promise(r => setTimeout(r, 1000)); const g = document.createElement('canvas').getContext('webgl2'), i = g?.getExtension('WEBGL_debug_renderer_info'); return { visible: document.visibilityState, frames, note: note.textContent, width: cv.width, gl: g && g.getParameter(i ? i.UNMASKED_RENDERER_WEBGL : g.RENDERER) }; }), new Promise(r => setTimeout(r, 8000, 'no answer'))]).catch(e => e.message))); }
   await a?.close().catch(() => {}); let n = left(); for (let i = 0; i < 5 && n !== '0'; i++) { await new Promise(ok => setTimeout(ok, 1000)); n = left(); } is('nothing keeps running after closing', n, '0'); srv.close(); fs.rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   process.exit(bad ? 1 : 0);
 }
