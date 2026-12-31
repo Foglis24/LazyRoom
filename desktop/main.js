@@ -208,9 +208,10 @@ handle('ask', async ({ id, rules, turns, images, settings, words }) => {
 handle('ask:stop', id => { running.get(id)?.abort(); });
 
 /* ---- saving ---- */
+const TYPES = { jpg: ['JPEG photo', 'jpg', 'jpeg'], png: ['PNG picture', 'png'], webp: ['WebP picture', 'webp'], tif: ['TIFF picture', 'tif', 'tiff'] };
 handle('save', async (name, data) => {
-  const safe = String(name).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(0, 120);
-  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), safe), filters: [{ name: 'JPEG photo', extensions: ['jpg', 'jpeg'] }] });
+  const safe = String(name).replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').slice(-120), end = path.extname(safe).slice(1), [name1, ...ends] = Object.hasOwn(TYPES, end) ? TYPES[end] : TYPES.jpg;
+  const r = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('pictures'), safe), filters: [{ name: name1, extensions: ends }] });
   if (r.canceled || !r.filePath) throw fail('declined');
   await fs.writeFile(r.filePath, Buffer.from(data));
 });
@@ -227,7 +228,7 @@ function menus() {
     ...(mac ? [{ role: 'appMenu' }] : []),
     { label: 'File', submenu: [
       { label: 'New chat', accelerator: 'CmdOrCtrl+N', click: press('new') }, { label: 'Open photo…', accelerator: 'CmdOrCtrl+O', click: press('open') },
-      { label: 'Save JPEG…', accelerator: 'CmdOrCtrl+S', click: press('save') }, line, { label: 'Assistant…', click: press('ai') }, line, { role: mac ? 'close' : 'quit' }] },
+      { label: 'Save photo…', accelerator: 'CmdOrCtrl+S', click: press('save') }, line, { label: 'Assistant…', click: press('ai') }, line, { role: mac ? 'close' : 'quit' }] },
     { label: 'Edit', submenu: [
       { label: 'Undo', accelerator: 'CmdOrCtrl+Z', click: () => undo('undo') }, { label: 'Redo', accelerator: mac ? 'Shift+Cmd+Z' : 'Ctrl+Y', click: () => undo('redo') }, line,
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
