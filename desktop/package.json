@@ -113,7 +113,8 @@
         "xdg-utils",
         "at-spi2-core",
         "vulkan-icd-loader",
-        "gcc-libs"
+        "gcc-libs",
+        "openssl-3"
       ]
     },
     "deb": {
@@ -130,7 +131,8 @@
         "libasound2",
         "libgbm1",
         "libgomp1",
-        "libvulkan1"
+        "libvulkan1",
+        "libssl3"
       ],
       "recommends": [
         "mesa-vulkan-drivers"
@@ -150,7 +152,12 @@
         "(alsa-lib or libasound2)",
         "(mesa-libgbm or libgbm1)",
         "(libgomp or libgomp1)",
-        "(vulkan-loader or libvulkan1)"
+        "(vulkan-loader or libvulkan1)",
+        "libssl.so.3()(64bit)"
+      ],
+      "fpm": [
+        "--rpm-rpmbuild-define",
+        "_build_id_links none"
       ]
     },
     "mac": {

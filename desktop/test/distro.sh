@@ -9,6 +9,7 @@ echo "installed"; ldd /opt/LazyRoom/lazyroom /opt/LazyRoom/resources/engine/llam
 id tester >/dev/null 2>&1 || useradd -m tester; cp -r "$(dirname "$0")/.." /home/tester/desktop; chown -R tester /home/tester/desktop
 cat > /tmp/t.sh <<'T'
 Xvfb :77 -screen 0 1600x1000x24 >/dev/null 2>&1 & X=$!; export DISPLAY=:77 PA_SLOW=${PA_SLOW:-3}; sleep 1; cd ~/desktop; r=0
+ls -l /opt/LazyRoom/chrome-sandbox; timeout 8 /opt/LazyRoom/lazyroom --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --user-data-dir=/tmp/first 2>&1 | head -12
 node test/run.js /opt/LazyRoom/lazyroom || r=1; node test/run.js --lite "/opt/LazyRoom Lite/lazyroom-lite" || r=1; node test/engine.js /opt/LazyRoom/lazyroom || r=1; kill $X; exit $r
 T
 chmod 755 /tmp/t.sh; exec su tester -s /bin/bash -c "PATH='$2/bin:/usr/local/bin:/usr/bin:/bin' bash /tmp/t.sh"
