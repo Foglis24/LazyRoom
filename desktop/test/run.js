@@ -9,6 +9,7 @@ const http = require('http'), crypto = require('crypto'), fs = require('fs'), os
 const args = process.argv.slice(2), ROOT = path.join(__dirname, '..'), linux = process.platform === 'linux';
 
 const LITE = args.includes('--lite'); // tests LazyRoom Lite
+const SLOW = Number(process.env.PA_SLOW) || 1; // a slow computer: wait this many times longer, and run two parts at a time
 const BIRD = path.join(__dirname, 'bird.jpg');
 const FAKE = ['a', 'b'].map(name => { const data = Buffer.alloc(3e6, name); return { name, data, size: data.length, sha: crypto.createHash('sha256').update(data).digest('hex') }; });
 function server() {
@@ -48,7 +49,7 @@ async function part(name, exe) {
     a = await _electron.launch({ executablePath: exe || require('electron'), env, args: [
       ...(linux ? [...(process.getuid() ? [] : ['--no-sandbox']), '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : []), '--user-data-dir=' + T, ...(exe ? [] : [ROOT])] });
     is('uses the temporary data folder', path.resolve(await a.evaluate(({ app }) => app.getPath('userData'))).toLowerCase(), path.resolve(T).toLowerCase());
-    p = await a.firstWindow(); p.setDefaultTimeout(8000);
+    p = await a.firstWindow(); p.setDefaultTimeout(8000 * SLOW);
     p.on('pageerror', e => check('no page error', false, e.message));
     await p.waitForFunction(() => document.querySelector('#list .pick'));
     if (first) { first = false; is('starts empty, without an example photo', await p.evaluate(() => [document.body.hasAttribute('data-empty'), document.querySelectorAll('#list .pick').length]), [true, 1]); await p.setInputFiles('#file', BIRD); }
@@ -99,7 +100,7 @@ async function part(name, exe) {
       const keep = await light(...L); await p.waitForTimeout(500); await a.close(); await launch(); const back = [await masks(), await light(...L)]; check('after restart: the masks', back[0] === 2 && Math.abs(back[1] - keep) < 3, [keep, ...back]);
     },
     async outline() {
-      await launch(true); await plain(); const B = [.47, .6], O = [.15, .5], N = [.40, .4], b0 = await light(...B), o0 = await light(...O), n0 = await light(...N); p.setDefaultTimeout(60000);
+      await launch(true); await plain(); const B = [.47, .6], O = [.15, .5], N = [.40, .4], b0 = await light(...B), o0 = await light(...O), n0 = await light(...N); p.setDefaultTimeout(60000 * SLOW);
       const t = Date.now(); await add('subject'); check('finds the subject', await until(() => document.querySelectorAll('#mlist li').length === 1), await p.textContent('#note')); console.log(`     [outline] took ${((Date.now() - t) / 1000).toFixed(1)} s, the first time`); await shot('subject-red');
       await slide('m-exposure', 1.5); const b1 = await light(...B); check('brightens the bird and not its surroundings', b1 > b0 + 15 && await light(...O) === o0 && Math.abs(await light(...N) - n0) < 3, [b0, b1, o0, await light(...O), n0, await light(...N)]); await shot('subject');
       await p.locator('#mlist li').first().getByText('Delete').click(); await add('background'); await until(() => document.querySelectorAll('#mlist li').length === 1); await slide('m-exposure', -1.5); check('background is the opposite', Math.abs(await light(...B) - b0) < 3 && await light(...O) < o0 - 15, [b0, await light(...B), o0, await light(...O)]);
@@ -146,7 +147,7 @@ async function part(name, exe) {
       const f = path.join(T, 'c.jpg'); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: f }); }, f); await menu('File', 'Save'); await until(() => note.textContent === 'Saved'); const s = await size(f, .15); await menu('View', 'Compare'); is('the menu turns it off', await p.locator('#split').isVisible(), false); check('the saved photo is all edit, without the line', Math.abs(s.light - await light(...L)) < 4, [s, await light(...L)]);
     },
     async upscale() {
-      await launch(); p.setDefaultTimeout(40000); const f = path.join(T, 'u.jpg'); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async (w, o) => { global.asked = o.defaultPath; return { canceled: false, filePath: f }; }; }, f);
+      await launch(); p.setDefaultTimeout(40000 * SLOW); const f = path.join(T, 'u.jpg'); await a.evaluate(({ dialog }, f) => { dialog.showSaveDialog = async (w, o) => { global.asked = o.defaultPath; return { canceled: false, filePath: f }; }; }, f);
       const save = async () => { await p.evaluate(() => { note.textContent = ''; }); await p.click('#save'); return until(() => note.textContent === 'Saved'); };
       await slide('cropSize', 30); await slide('exposure', -.5); is('off unless chosen', [await p.inputValue('#up'), await p.textContent('#save')], ['1', 'Save JPEG']); await save(); const n = await size(f);
       for (const k of [2, 4]) { await p.evaluate(k => { const e = document.getElementById('up'); e.value = k; e.dispatchEvent(new Event('change')); }, k); is(k + 'x: the button says so', await p.textContent('#save'), 'Save ' + k + '× JPEG'); const t = Date.now(); check(k + 'x: saves', await save(), await p.textContent('#note')); console.log(`     [upscale] ${n.w} x ${n.h} to ${k}x took ${((Date.now() - t) / 1000).toFixed(1)} s`);
@@ -165,7 +166,7 @@ async function part(name, exe) {
     async lite() {
       const L = require('../lite.js'); let wrong = []; // what each request must lead to: place, change (and one colour)
       for (const [q, want] of Object.entries(require('./requests.json'))) { const o = L.understand(q), got = o.type === 'edit' ? o.edits.map(e => [e.place, e.change, ...(e.colour === 'all' ? [] : [e.colour])].join(': ')).join(' + ') : o.type; if (got !== want) wrong.push([q, got]); } is('understands all the listed requests', wrong, []);
-      await launch(true); p.setDefaultTimeout(60000); const v = k => p.inputValue('#' + k), done = async t => { const n = await p.locator('#log > div').count(); await say(t); await until(n => send.textContent === 'Send' && document.querySelectorAll('#log > div').length === n + 2, n); return lastMsg(); };
+      await launch(true); p.setDefaultTimeout(60000 * SLOW); const v = k => p.inputValue('#' + k), done = async t => { const n = await p.locator('#log > div').count(); await say(t); await until(n => send.textContent === 'Send' && document.querySelectorAll('#log > div').length === n + 2, n); return lastMsg(); };
       await p.click('#ai'); check('nothing to download', await until(() => /nothing to download/.test(aisay.textContent)) && !await p.locator('#aiget').isVisible(), await p.textContent('#aisay')); await p.click('#aino');
       const T = [.85, .06], D = [.85, .9], t0 = await light(...T), d0 = await light(...D); await done('darken the sky'); const t1 = await light(...T); check('darkens the sky only', t1 < t0 - 8 && await light(...D) === d0, [t0, t1, d0, await light(...D)]);
       await done('a bit less'); const t2 = await light(...T); check('"a bit less" goes half way back', t2 > t1 && t2 < t0, [t0, t2, t1]); await done('a bit less'); const t3 = await light(...T); check('and again', t3 > t2 && t3 < t0, [t0, t3, t2]); await done('undo that'); is('"undo that" takes it back, with its mask', [await light(...T), await masks()], [t0, 0]);
@@ -186,7 +187,7 @@ async function part(name, exe) {
       await menu('File', 'New chat'); check('New chat is empty', await until(() => document.body.hasAttribute('data-empty')), 'not empty');
     }
   };
-  const left = () => { try { return process.platform === 'win32' ? require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${path.basename(T)}*' }).Count`]).toString().trim() : String(fs.readdirSync('/proc').filter(d => { try { return /^\d+$/.test(d) && +d !== process.pid && fs.readFileSync('/proc/' + d + '/cmdline', 'utf8').includes(path.basename(T)); } catch { return false; } }).length); } catch (e) { return e.message; } };
+  const left = () => { try { return process.platform === 'win32' ? require('child_process').execFileSync('powershell', ['-NoProfile', '-Command', `@(Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${path.basename(T)}*' }).Count`]).toString().trim() : process.platform === 'darwin' ? String(require('child_process').execFileSync('ps', ['-axo', 'pid=,command=']).toString().split('\n').filter(l => l.includes(path.basename(T)) && parseInt(l) !== process.pid).length) : String(fs.readdirSync('/proc').filter(d => { try { return /^\d+$/.test(d) && +d !== process.pid && fs.readFileSync('/proc/' + d + '/cmdline', 'utf8').includes(path.basename(T)); } catch { return false; } }).length); } catch (e) { return e.message; } };
   try { await PARTS[name](); } catch (e) { check('ran to the end', false, e.message); }
   await a?.close().catch(() => {}); let n = left(); for (let i = 0; i < 5 && n !== '0'; i++) { await new Promise(ok => setTimeout(ok, 1000)); n = left(); } is('nothing keeps running after closing', n, '0'); srv.close(); fs.rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   process.exit(bad ? 1 : 0);
@@ -194,7 +195,8 @@ async function part(name, exe) {
 
 const i = args.indexOf('--part'), exe = args.find((x, n) => /[\\/]/.test(x) && (i < 0 || n !== i + 1));
 if (i >= 0) part(args[i + 1], exe);
-else Promise.all([...(LITE ? [] : ['assistant']), 'files', 'restart', 'masks', 'outline', 'raw', 'compare', 'upscale', ...(LITE || !exe ? ['lite'] : [])].map(n => new Promise(done => {
-  const c = spawn(process.execPath, [__filename, '--part', n, ...args], { stdio: 'inherit' }), t = setTimeout(() => { console.log(`FAIL [${n}] took longer than 90 seconds`); c.kill(); }, 90000);
+else { let queue = Promise.resolve(), slots = SLOW > 1 ? [queue, queue] : null; const turn = f => { if (!slots) return f(); const i = turn.n = ((turn.n ?? -1) + 1) % 2; return slots[i] = slots[i].then(f); };
+Promise.all([...(LITE ? [] : ['assistant']), 'files', 'restart', 'masks', 'outline', 'raw', 'compare', 'upscale', ...(LITE || !exe ? ['lite'] : [])].map(n => turn(() => new Promise(done => {
+  const c = spawn(process.execPath, [__filename, '--part', n, ...args], { stdio: 'inherit' }), t = setTimeout(() => { console.log(`FAIL [${n}] took longer than ${90 * SLOW} seconds`); c.kill(); }, 90000 * SLOW);
   c.on('exit', code => { clearTimeout(t); done(code === 0); });
-}))).then(r => { const ok = r.every(Boolean); console.log(ok ? '\nALL PARTS PASSED' : '\nSOMETHING FAILED'); process.exit(ok ? 0 : 1); });
+})))).then(r => { const ok = r.every(Boolean); console.log(ok ? '\nALL PARTS PASSED' : '\nSOMETHING FAILED'); process.exit(ok ? 0 : 1); }); }

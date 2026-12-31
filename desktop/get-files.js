@@ -20,7 +20,7 @@ async function upscaler() {
 }
 async function engine() {
   const VER = 'b13833', dir = path.join(__dirname, 'engine'), mark = path.join(dir, 'version.txt');
-  const KIND = { win32: ['win-vulkan-x64.zip', '221487da2935036c39490834dce89d7c0382c9289fd61bfd08d33a2dc9a90b44'], linux: ['ubuntu-vulkan-x64.tar.gz', 'b3d43f8e7dcee8d7731c7de9540c7a9ade73b1ebc26f75d0d0d0e1d17045b56e'] }[process.platform];
+  const KIND = { win32: ['win-vulkan-x64.zip', '221487da2935036c39490834dce89d7c0382c9289fd61bfd08d33a2dc9a90b44'], linux: ['ubuntu-vulkan-x64.tar.gz', 'b3d43f8e7dcee8d7731c7de9540c7a9ade73b1ebc26f75d0d0d0e1d17045b56e'], darwin: ['macos-arm64.tar.gz', '2547c2bb493cb1bf3488412c5a8e8d0ed6acc32908040e8d41560f6e477ac08d'] }[process.platform];
   if (!KIND || (fs.existsSync(mark) && fs.readFileSync(mark, 'utf8') === VER + process.platform)) return;
   console.log('Downloading the AI engine (30 MB)...');
   const b = await get(`https://github.com/ggml-org/llama.cpp/releases/download/${VER}/llama-${VER}-bin-${KIND[0]}`, KIND[1]);
@@ -28,7 +28,7 @@ async function engine() {
   const win = process.platform === 'win32'; fs.writeFileSync(path.join(tmp, 'e'), b); execFileSync(win ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar', ['-xf', 'e'], { cwd: tmp });
   if (!win) { // one folder inside, where each library also has shorter names that are links to it
     const from = path.join(tmp, fs.readdirSync(tmp).find(f => fs.statSync(path.join(tmp, f)).isDirectory()));
-    for (const f of fs.readdirSync(from)) if (/^(llama-server|lib(llama|llama-common|llama-server-impl|mtmd|ggml.*|omp|gomp)\.so[.\d]*|LICENSE.*)$/.test(f) && !/rpc/.test(f)) fs.cpSync(path.join(from, f), path.join(dir, f), { verbatimSymlinks: true });
+    for (const f of fs.readdirSync(from)) if (/^(llama-server|lib(llama|llama-common|llama-server-impl|mtmd|ggml.*|omp|gomp)(\.so[.\d]*|[.\d]*\.dylib)|LICENSE.*)$/.test(f) && !/rpc/.test(f)) fs.cpSync(path.join(from, f), path.join(dir, f), { verbatimSymlinks: true });
   }
   for (const f of fs.readdirSync(tmp)) if (/^(llama-server(-impl)?\.(exe|dll)|llama(-common)?\.dll|mtmd\.dll|libomp\.dll|ggml(-base|-vulkan|-cpu-.*)?\.dll|LICENSE.*)$/.test(f)) fs.copyFileSync(path.join(tmp, f), path.join(dir, f));
   // Microsoft's C++ runtime, which both AI parts need and a new PC may not have. Microsoft allows shipping these files next to a program.

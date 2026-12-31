@@ -1,6 +1,6 @@
 {
   "name": "lazyroom",
-  "version": "1.5.2",
+  "version": "1.6.0",
   "description": "Edit photos by saying what you want, with AI that runs on your own PC",
   "main": "main.js",
   "scripts": {
@@ -9,9 +9,11 @@
     "start": "node get-files.js && node build-page.js && electron .",
     "installer": "node get-files.js && node build-page.js && electron-builder --win nsis --x64 --publish never",
     "files": "node get-files.js",
-    "package:linux": "node get-files.js && node build-page.js && electron-builder --linux pacman --x64 --publish never",
+    "package:linux": "node get-files.js && node build-page.js && electron-builder --linux pacman deb rpm --x64 --publish never",
     "installer:lite": "node get-files.js && node build-page.js && electron-builder --win nsis --x64 --publish never --config lite.config.js",
-    "package:lite": "node get-files.js && node build-page.js && electron-builder --linux pacman --x64 --publish never --config lite.config.js"
+    "package:lite": "node get-files.js && node build-page.js && electron-builder --linux pacman deb rpm --x64 --publish never --config lite.config.js",
+    "package:mac": "node get-files.js && node build-page.js && electron-builder --mac dmg --arm64 --publish never",
+    "package:mac-lite": "node get-files.js && node build-page.js && electron-builder --mac dmg --arm64 --publish never --config lite.config.js"
   },
   "author": "LazyRoom",
   "devDependencies": {
@@ -113,6 +115,53 @@
         "vulkan-icd-loader",
         "gcc-libs"
       ]
+    },
+    "deb": {
+      "artifactName": "LazyRoom-${version}-amd64.deb",
+      "depends": [
+        "libgtk-3-0",
+        "libnotify4",
+        "libnss3",
+        "libxss1",
+        "libxtst6",
+        "xdg-utils",
+        "libatspi2.0-0",
+        "libuuid1",
+        "libasound2",
+        "libgbm1",
+        "libgomp1",
+        "libvulkan1"
+      ],
+      "recommends": [
+        "mesa-vulkan-drivers"
+      ]
+    },
+    "rpm": {
+      "artifactName": "LazyRoom-${version}-x86_64.rpm",
+      "depends": [
+        "(gtk3 or libgtk-3-0)",
+        "(libnotify or libnotify4)",
+        "(nss or mozilla-nss)",
+        "(libXScrnSaver or libXss1)",
+        "(libXtst or libXtst6)",
+        "xdg-utils",
+        "(at-spi2-core or libatspi0)",
+        "(libuuid or libuuid1)",
+        "(alsa-lib or libasound2)",
+        "(mesa-libgbm or libgbm1)",
+        "(libgomp or libgomp1)",
+        "(vulkan-loader or libvulkan1)"
+      ]
+    },
+    "mac": {
+      "target": "dmg",
+      "icon": "icon.png",
+      "category": "public.app-category.photography",
+      "identity": null
+    },
+    "afterPack": "./sign-mac.js",
+    "dmg": {
+      "artifactName": "LazyRoom-${version}-mac-arm64.dmg"
     }
   },
   "private": true,

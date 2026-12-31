@@ -22,7 +22,7 @@ const FILES = TEST.files || [
   { name: 'Qwen3.5-9B-Q4_K_M.gguf', url: HF + 'Qwen3.5-9B-Q4_K_M.gguf', size: 5680522464, sha: '03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8' },
   { name: 'Qwen3.5-9B-mmproj-BF16.gguf', url: HF + 'mmproj-BF16.gguf', size: 921705024, sha: '853698ce7aa6c7ba732478bad280240969ddf7b0fcbf93900046f63903a83383' }];
 const HOME = app.getPath('home'), WIN = process.platform === 'win32';
-const MODELS = TEST.dir || (WIN ? path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'LazyRoom', 'ai') : path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'lazyroom', 'ai')); // not the roaming or settings folder, it is far too big for that
+const MODELS = TEST.dir || (WIN ? path.join(process.env.LOCALAPPDATA || app.getPath('userData'), 'LazyRoom', 'ai') : process.platform === 'darwin' ? path.join(app.getPath('userData'), 'ai') : path.join(process.env.XDG_DATA_HOME || path.join(HOME, '.local', 'share'), 'lazyroom', 'ai')); // not the roaming or settings folder, it is far too big for that
 // Someone who already got this model through Ollama does not need to download it again: Ollama keeps the same model as two plain files.
 // On Linux it may run as a service with a folder of its own: /var/lib/ollama on Arch and CachyOS, /usr/share/ollama with Ollama's own installer.
 const BLOBS = TEST.dir ? [] : [process.env.OLLAMA_MODELS, path.join(HOME, '.ollama', 'models'), ...(WIN ? [] : ['/var/lib/ollama', '/var/lib/ollama/models', '/var/lib/ollama/.ollama/models', '/usr/share/ollama/.ollama/models'])].filter(Boolean).map(d => path.join(d, 'blobs'));
